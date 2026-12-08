@@ -649,6 +649,117 @@ function breakdownMoney(kopecks) {
   return exactMoney.format(kopecks / 100);
 }
 
+function spendingGroupCard(group) {
+  const card = document.createElement("details");
+  card.className = "spending-group";
+  card.innerHTML = `
+    <summary>
+      <span class="spending-group-copy">
+        <strong class="spending-group-title"><span data-person hidden>Получатель</span> <span data-title></span></strong>
+        <small data-count></small>
+      </span>
+      <b class="spending-value num"></b>
+      <span class="spending-chevron" aria-hidden="true"></span>
+    </summary>
+    <div class="spending-group-body">
+      <p class="spending-reason"></p>
+      <dl class="spending-totals">
+        <div data-debits><dt>Списано</dt><dd class="num"></dd></div>
+        <div data-credits><dt>Зачислено</dt><dd class="num"></dd></div>
+        <div><dt>Вошло в итог</dt><dd class="num"></dd></div>
+      </dl>
+      <ul class="spending-operations"></ul>
+      <button class="btn ghost spending-more" type="button" hidden>Показать ещё операции</button>
+    </div>`;
+  card.querySelector("[data-person]").hidden = group.kind !== "person" || !group.title.startsWith("•••• ");
+  card.querySelector("[data-title]").textContent = group.title;
+  const count = group.operations.length;
+  card.querySelector("[data-count]").textContent =
+    `${count} ${plural(count, "операция", "операции", "операций")}`;
+  const value = card.querySelector(".spending-value");
+  value.textContent = breakdownMoney(group.counted || group.debited);
+  value.classList.toggle("spending-credit", group.counted < 0);
+  card.querySelector(".spending-reason").textContent = group.reason;
+
+  const list = card.querySelector("ul");
+  const more = card.querySelector("button");
+  let offset = 0;
+  function appendOperations() {
+    const page = group.operations.slice(offset, offset + 30);
+    const fragment = document.createDocumentFragment();
+    for (const operation of page) {
+      const row = document.createElement("li");
+      row.innerHTML = `
+        <div class="spending-operation-copy">
+          <small class="spending-pair" hidden><span>Пара</span> <span></span></small>
+          <b></b><small data-date></small><small data-source></small>
+        </div>
+        <span class="spending-value num"></span>`;
+      row.querySelector("b").textContent = operation.description || "Операция без описания";
+      row.querySelector("[data-date]").textContent = operation.date;
+      row.querySelector("[data-source]").textContent = operation.source;
+      if (operation.pair) {
+        const pair = row.querySelector(".spending-pair");
+        pair.lastElementChild.textContent = operation.pair;
+        pair.hidden = false;
+      }
+      const amount = row.querySelector(".spending-value");
+      amount.textContent = (operation.amount > 0 ? "+" : "") + breakdownMoney(operation.amount);
+      amount.classList.toggle("spending-credit", operation.amount > 0);
+      fragment.append(row);
+    }
+    list.append(fragment);
+    offset += page.length;
+    more.hidden = offset >= count;
+  }
+
+  card.addEventListener("toggle", () => {
+    if (!card.open || offset || !count) return;
+    const credits = group.operations.reduce((sum, operation) => sum + Math.max(0, operation.amount), 0);
+    card.querySelector("[data-debits]").hidden = group.debited === 0;
+    card.querySelector("[data-credits]").hidden = credits === 0;
+    card.querySelectorAll("dd").forEach((item, index) => {
+      item.textContent = breakdownMoney([group.debited, credits, group.counted][index]);
+    });
+    appendOperations();
+  });
+  more.addEventListener("click", appendOperations);
+  return card;
+}
+
+function spendingCategory(title, groups, open) {
+  const category = document.createElement("details");
+  category.className = "spending-category";
+  category.innerHTML = `
+    <summary>
+      <span class="spending-category-title"></span>
+      <span class="spending-category-count num"></span>
+      <span class="spending-chevron" aria-hidden="true"></span>
+    </summary>
+    <div class="spending-category-list"></div>
+    <button class="btn ghost spending-more" type="button" hidden>Показать ещё группы</button>`;
+  category.querySelector(".spending-category-title").textContent = title;
+  const count = groups.length;
+  category.querySelector(".spending-category-count").textContent =
+    `${count} ${plural(count, "группа", "группы", "групп")}`;
+  const list = category.querySelector(".spending-category-list");
+  const more = category.querySelector("button");
+  let offset = 0;
+  function appendGroups(moveFocus = false) {
+    const cards = groups.slice(offset, offset + 6).map(spendingGroupCard);
+    list.append(...cards);
+    offset += cards.length;
+    more.hidden = offset >= count;
+    if (moveFocus) cards[0]?.querySelector("summary").focus();
+  }
+  category.addEventListener("toggle", () => {
+    if (category.open && offset === 0) appendGroups();
+  });
+  more.addEventListener("click", () => appendGroups(true));
+  category.open = open;
+  return category;
+}
+
 function bindSpendingBreakdown(panel, breakdown) {
   const content = panel.querySelector("[data-spending-groups]");
   panel.addEventListener("toggle", () => {
@@ -657,57 +768,17 @@ function bindSpendingBreakdown(panel, breakdown) {
       content.textContent = "За этот период списаний нет.";
       return;
     }
-    for (const group of breakdown.groups) {
-      const section = document.createElement("details");
-      section.className = "spending-group";
-      section.innerHTML = `
-        <summary><span class="spending-group-title"></span><b class="num"></b></summary>
-        <p class="spending-reason"></p>
-        <dl class="spending-totals">
-          <div><dt>Списано</dt><dd class="num"></dd></div>
-          <div><dt>Исключено</dt><dd class="num"></dd></div>
-          <div><dt>Вошло в итог</dt><dd class="num"></dd></div>
-        </dl>
-        <ul class="spending-operations"></ul>
-        <button class="btn ghost spending-more" type="button" hidden>Показать ещё операции</button>`;
-      section.querySelector(".spending-group-title").textContent = group.title;
-      section.querySelector("summary b").textContent = breakdownMoney(group.counted);
-      section.querySelector(".spending-reason").textContent = group.reason;
-      const amounts = [group.debited, group.debited - group.counted, group.counted];
-      section.querySelectorAll("dd").forEach((item, index) => {
-        item.textContent = breakdownMoney(amounts[index]);
-      });
 
-      const list = section.querySelector("ul");
-      const more = section.querySelector("button");
-      let offset = 0;
-      function appendOperations() {
-        const page = group.operations.slice(offset, offset + 30);
-        const fragment = document.createDocumentFragment();
-        for (const operation of page) {
-          const row = document.createElement("li");
-          row.innerHTML = '<div><small class="spending-pair" hidden><span>Пара</span> <span></span></small><b></b><small class="spending-source"></small></div><span class="num"></span>';
-          row.querySelector("b").textContent = operation.description || "Операция без описания";
-          row.querySelector(".spending-source").textContent = `${operation.date} · ${operation.source}`;
-          if (operation.pair) {
-            const pair = row.querySelector(".spending-pair");
-            pair.lastElementChild.textContent = operation.pair;
-            pair.hidden = false;
-          }
-          row.querySelector(".num").textContent =
-            (operation.amount > 0 ? "+" : "") + breakdownMoney(operation.amount);
-          fragment.append(row);
-        }
-        list.append(fragment);
-        offset += page.length;
-        more.hidden = offset >= group.operations.length;
-      }
-      section.addEventListener("toggle", () => {
-        if (section.open && offset === 0) appendOperations();
-      });
-      more.addEventListener("click", appendOperations);
-      content.append(section);
-    }
+    const counted = breakdown.groups.filter((group) => group.counted !== 0);
+    const excluded = breakdown.groups.filter((group) => group.counted === 0);
+    const coreOrder = { purchase: 0, refund: 1 };
+    counted.sort((a, b) =>
+      (coreOrder[a.kind] ?? 2) - (coreOrder[b.kind] ?? 2) ||
+      Math.abs(b.counted) - Math.abs(a.counted));
+    excluded.sort((a, b) => b.debited - a.debited);
+
+    if (counted.length) content.append(spendingCategory("Учтено в расчёте", counted, true));
+    if (excluded.length) content.append(spendingCategory("Исключено из расчёта", excluded, !counted.length));
   });
 }
 
@@ -762,8 +833,18 @@ function renderDash(d, root = $("dash")) {
     </div>
     ${breakdown?.groups ? `
       <details class="card spending-breakdown" data-spending-breakdown>
-        <summary>Проверить расчёт</summary>
-        <div data-spending-groups></div>
+        <summary>
+          <span class="spending-heading">Проверить расчёт</span>
+          <span class="spending-chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="spending-breakdown-body">
+          <dl class="spending-ledger">
+            <div><dt>Списания по выпискам</dt><dd class="num">${debit}</dd></div>
+            <div><dt>Исключено из трат</dt><dd class="num">${saved}</dd></div>
+            <div class="spending-ledger-total"><dt>Учтено в тратах</dt><dd class="num">${counted}</dd></div>
+          </dl>
+          <div data-spending-groups></div>
+        </div>
       </details>` : ""}
 
     <div class="grid three" style="margin-bottom:14px">

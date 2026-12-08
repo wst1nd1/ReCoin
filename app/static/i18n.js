@@ -8,6 +8,11 @@
 const LANG_KEY = "recoin-lang";
 
 const DICT = {
+  "Получатель": "Recipient",
+  "Зачислено": "Credited",
+  "Учтено в расчёте": "Included in the calculation",
+  "Исключено из расчёта": "Excluded from the calculation",
+  "Показать ещё группы": "Show more groups",
   "Очередь разбора занята. Повторите загрузку.": "The analysis queue is busy. Please try uploading again.",
   "Суммарный размер файлов превышает 48 МБ.": "The combined file size exceeds 48 MB.",
   "Можно загрузить до 4 файлов за раз.": "You can upload up to 4 files at a time.",
@@ -318,6 +323,7 @@ const MONTHS = {
 };
 
 const PATTERNS = [
+  [/^(\d+) (группа|группы|групп)$/, (m) => `${m[1]} ${m[1] === "1" ? "group" : "groups"}`],
   [/^(\d{1,2}) (января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) (\d{4})$/,
     (m) => `${m[1]} ${MONTHS[m[2]]} ${m[3]}`],
   [/^(\d+) (операция|операции|операций)$/, (m) => `${m[1]} ${m[1] === "1" ? "transaction" : "transactions"}`],

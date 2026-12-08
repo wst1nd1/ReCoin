@@ -581,9 +581,10 @@ def _spending_breakdown(folio: portfolio.Portfolio, result: netting.NettingResul
         label = f"{source} · {statement.label}" if source and statement.contract else statement.label
         sources.update((id(tx), mask_numbers(label)) for tx in statement.transactions)
 
-    def group(title: str, reason: str, counted: Decimal, transactions: list[Transaction]) -> dict:
+    def group(kind: str, title: str, reason: str, counted: Decimal, transactions: list[Transaction]) -> dict:
         debits = sum((tx.abs_amount for tx in transactions if tx.is_expense), Decimal(0))
         return {
+            "kind": kind,
             "title": mask_numbers(title),
             "reason": reason,
             "debited": _kopecks(debits),
@@ -603,6 +604,7 @@ def _spending_breakdown(folio: portfolio.Portfolio, result: netting.NettingResul
     direct_debits = [tx for tx in result.purchases if tx.is_expense]
     if direct_debits:
         groups.append(group(
+            "purchase",
             "Покупки и другие списания",
             "Суммы этих списаний полностью включены в итог.",
             result.net_expense - result.transfer_expense + result.refunded,
@@ -610,6 +612,7 @@ def _spending_breakdown(folio: portfolio.Portfolio, result: netting.NettingResul
         ))
     if result.refunds:
         groups.append(group(
+            "refund",
             "Возвраты покупок",
             "Возвраты уменьшают траты в периоде зачисления.",
             -result.refunded,
@@ -639,10 +642,12 @@ def _spending_breakdown(folio: portfolio.Portfolio, result: netting.NettingResul
             reason = "Переводы исключены до уточнения счёта или загрузки его выписки."
         else:
             reason = account_reasons[party.account_type]
-        groups.append(group(party.title, reason, party.counted_expense, party.transactions))
+        kind = "unknown" if party.key == UNIDENTIFIED_SBP else party.kind
+        groups.append(group(kind, party.title, reason, party.counted_expense, party.transactions))
 
     if folio.paired_transfers:
         paired = group(
+            "paired",
             "Переводы между загруженными счетами",
             "У каждого перевода есть списание и встречное зачисление. Обе операции исключены из трат.",
             Decimal(0),
