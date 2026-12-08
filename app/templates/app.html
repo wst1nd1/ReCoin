@@ -260,6 +260,16 @@
             </div>
           </div>
 
+          <button class="profile-rating" id="profile-rating" type="button"
+                  aria-expanded="false" aria-controls="history-panel">
+            <span>Средний рейтинг разборов</span>
+            <span class="profile-rating-value">
+              <strong class="num" id="profile-rating-score">Пока нет оценок</strong>
+              <small id="profile-rating-scale" hidden>из 100</small>
+            </span>
+            <span class="profile-rating-arrow" aria-hidden="true"></span>
+          </button>
+
           <div class="actions">
             <button class="btn ghost" id="profile-password">Изменить пароль</button>
             <button class="btn ghost" id="history-open"
@@ -269,7 +279,7 @@
 
         <!-- Прошлые разборы. Хранятся в браузере, поэтому список собирает app.js. -->
         <div class="card history-card" id="history-panel" hidden>
-          <h3>История разборов</h3>
+          <h3 id="history-heading" tabindex="-1">История разборов</h3>
           <p class="sub">Нажмите на карточку – откроются траты и разбор за тот период.</p>
 
           <div class="hist-deck" id="history-deck"></div>

@@ -1205,6 +1205,38 @@ textarea::placeholder { color: var(--placeholder); }
 .profile-row span { color: var(--dim); font-size: 13.5px; }
 .profile-row b { font-weight: 540; font-size: 14.5px; word-break: break-word; }
 
+.profile-rating {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--hover-soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  cursor: pointer;
+}
+.profile-rating-value { color: var(--accent-text); text-align: end; }
+.profile-rating-value strong { font-size: 14px; font-weight: 650; }
+.profile-rating-value:has(small:not([hidden])) strong { font-size: 22px; }
+.profile-rating-value small { color: var(--ink-soft); font-size: 11px; white-space: nowrap; }
+.profile-rating-arrow {
+  width: 8px;
+  height: 8px;
+  justify-self: center;
+  border: solid var(--accent-text);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.profile-rating:hover { border-color: var(--accent); }
+
 /* Телефоны: графики уменьшаются, подписи и легенда сжимаются. */
 @media (max-width: 560px) {
   .spark { height: 140px; }
@@ -1310,111 +1342,86 @@ body.locked { overflow: hidden; }
 .history-card { margin-top: 14px; }
 .history-card .muted { margin: 10px 0 0; }
 
-/* Карточки стоят колодой и слегка развёрнуты, как стопка банковских карт. */
+.history-card > h3 { scroll-margin-top: 90px; }
 .hist-deck {
-  display: flex;
-  align-items: flex-end;
-  gap: 0;
-  padding: 26px 34px 30px 10px;
-  margin: 0 -10px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  perspective: 1200px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 278px), 1fr));
+  gap: 14px;
+  padding: 6px 0 10px;
 }
 .hist-deck:empty { display: none; }
 
 .hist-card {
   position: relative;
-  flex: 0 0 292px;
-  height: 188px;
-  margin-right: -54px;
-  padding: 16px 17px;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 167px;
+  max-width: 380px;
+  aspect-ratio: 1.7;
+  padding: clamp(14px, 4vw, 20px);
+  border: 1px solid rgba(241, 222, 171, 0.26);
   border-radius: 18px;
-  color: #f7f3e8;
+  color: #fff5df;
+  font: inherit;
+  text-align: left;
   background:
-    linear-gradient(152deg, var(--c-light) 0%, var(--c-main) 52%, var(--c-band) 100%);
-  box-shadow: 0 14px 30px rgba(18, 26, 22, 0.28);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+    radial-gradient(ellipse at 103% -48%, var(--c-light) 0%, transparent 58%),
+    linear-gradient(135deg, var(--c-main), var(--c-band) 76%);
+  box-shadow: 0 8px 16px rgba(18, 26, 22, 0.18);
   cursor: pointer;
   overflow: hidden;
-  transform: rotateY(-17deg) rotateX(5deg);
-  transform-style: preserve-3d;
-  transition: transform 0.32s cubic-bezier(0.2, 0.85, 0.3, 1), box-shadow 0.32s;
-  animation: cardIn 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both;
 }
-.hist-card:last-child { margin-right: 0; }
-
-.hist-card:hover,
-.hist-card:focus-visible {
-  transform: rotateY(-6deg) rotateX(2deg) translateY(-16px) scale(1.03);
-  box-shadow: 0 26px 46px rgba(18, 26, 22, 0.34);
-  z-index: 3;
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .hist-card { transition: transform 0.22s cubic-bezier(0.2, 0.85, 0.3, 1); }
+  .hist-card:hover { transform: translateY(-4px); }
 }
-/* Соседние карточки отходят, чтобы поднятая была видна целиком. */
-.hist-card:hover ~ .hist-card,
-.hist-card:focus-visible ~ .hist-card { transform: rotateY(-17deg) rotateX(5deg) translateX(34px); }
-
-@keyframes cardIn {
-  from { opacity: 0; transform: rotateY(-30deg) translateY(18px); }
-  to { opacity: 1; }
-}
-
-.hist-band {
-  position: absolute;
-  left: 0; right: 0;
-  top: 46%;
-  height: 32px;
-  background: var(--c-band);
-  opacity: 0.9;
-}
-.hist-gloss {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(118deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 46%);
-  pointer-events: none;
-}
-
-.hist-head-row { position: relative; display: flex; justify-content: space-between; gap: 12px; }
-.hist-period b {
-  display: block;
-  font-size: 14.5px;
-  font-weight: 560;
-  letter-spacing: -0.01em;
-}
-.hist-period span { font-size: 12px; opacity: 0.78; }
 
 .hist-chip {
-  flex: 0 0 auto;
-  width: 34px;
-  height: 26px;
-  border-radius: 7px;
-  background: linear-gradient(140deg, #ecd9a6, #b5945a);
-  box-shadow: inset 0 0 0 1px rgba(90, 70, 30, 0.35);
+  position: relative;
+  display: block;
+  width: 30px;
+  height: 23px;
+  border-radius: 5px;
+  background: linear-gradient(140deg, #f3e0b0, #ad8b52);
+  box-shadow: inset 0 0 0 1px #8b7247;
+}
+.hist-chip::before, .hist-chip::after {
+  content: "";
+  position: absolute;
+  border: 1px solid #8b7247;
+}
+.hist-chip::before { inset: 0 9px; border-block: 0; }
+.hist-chip::after { inset: 7px 0; border-inline: 0; }
+
+.hist-period { display: grid; align-self: center; gap: 3px; }
+.hist-card small { display: block; font-size: 11px; color: #f2e4c9; }
+.hist-period b {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: clamp(13px, 4.1vw, 19px);
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
-.hist-parts { position: relative; display: flex; gap: 9px; }
-.hist-part {
-  flex: 1 1 0;
-  appearance: none;
-  border: 0;
-  border-radius: 13px;
-  padding: 9px 11px;
-  text-align: left;
-  font-family: inherit;
-  color: inherit;
-  background: rgba(255, 255, 255, 0.16);
-  cursor: pointer;
-  transition: transform 0.22s cubic-bezier(0.2, 0.85, 0.3, 1), box-shadow 0.22s, background 0.22s;
+.hist-card-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+  padding-top: 7px;
+  border-top: 1px solid rgba(246, 228, 188, 0.32);
 }
-.hist-part b { display: block; font-size: 13px; font-weight: 560; }
-.hist-part span { font-size: 12.5px; opacity: 0.82; }
-.hist-part:hover {
-  transform: translateY(-7px);
-  background: rgba(255, 255, 255, 0.26);
-  box-shadow: 0 10px 18px rgba(18, 26, 22, 0.3);
-}
+.hist-date, .hist-score { display: grid; align-content: end; gap: 1px; }
+.hist-date b { font-size: 13px; font-weight: 650; }
+.hist-time { color: #f2e4c9; font-size: 11px; white-space: nowrap; }
+.hist-score { color: #ffe8a9; text-align: end; }
+.hist-score b { font-size: 13px; font-weight: 650; }
+.hist-score .num { font-size: 23px; line-height: 1; }
+.hist-scale { font-size: 11px; }
 
 /* ---------- окно разбора из истории ---------- */
 
@@ -1485,12 +1492,6 @@ body.locked { overflow: hidden; }
 .hist-nav .btn:disabled { opacity: 0.45; cursor: default; }
 
 @media (max-width: 760px) {
-  /* На телефоне колода разворачивается в обычный список. */
-  .hist-deck { flex-direction: column; align-items: stretch; padding: 10px 0 4px; margin: 0; perspective: none; }
-  .hist-card { flex: 0 0 auto; width: 100%; margin: 0 0 12px; transform: none; }
-  .hist-card:hover, .hist-card:focus-visible { transform: translateY(-4px); }
-  .hist-card:hover ~ .hist-card, .hist-card:focus-visible ~ .hist-card { transform: none; }
-
   .hist-sheet { max-height: 100vh; border-radius: 16px; }
   .hist-head { flex-wrap: wrap; padding: 16px 46px 14px 16px; }
   .hist-pane { padding: 14px; max-height: calc(100vh - 250px); }
@@ -1498,5 +1499,4 @@ body.locked { overflow: hidden; }
 }
 
 [data-theme="dark"] .hist-sheet { box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65); }
-[data-theme="dark"] .hist-card { box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55); }
 [data-theme="dark"] .hist-tab.on { background: var(--hover-soft); }

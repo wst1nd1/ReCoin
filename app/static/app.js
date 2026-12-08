@@ -1254,7 +1254,7 @@ function readHistory() {
     for (const entry of [...(Array.isArray(legacy) ? legacy : []), ...historyEntryKeys().map(parseHistoryValue)]) {
       if (entry?.id && entry.dash) entries.set(entry.id, entry);
     }
-    return [...entries.values()].sort((a, b) => b.created - a.created);
+    return [...entries.values()].sort((a, b) => (b.reviewedAt ?? b.created) - (a.reviewedAt ?? a.created));
   } catch {
     return [];
   }
@@ -1310,62 +1310,92 @@ function rememberReport(report, id) {
   if (!id) return;
   const current = parseHistoryValue(historyPrefix() + id);
   if (!current) return;
-  const entry = current.report ? { ...current, ...newHistoryEntry(), report } : { ...current, report };
+  const entry = {
+    ...current,
+    ...(current.report ? newHistoryEntry() : {}),
+    reviewedAt: Date.now(),
+    report,
+  };
   if (writeHistoryEntry(entry) && state.historyId === id) state.historyId = entry.id;
   renderHistory();
 }
 
+function historyScore(entry) {
+  const score = entry.report?.score;
+  return Number.isFinite(score) && score >= 0 && score <= 100 ? score : null;
+}
+
+function historyCardPeriod(entry) {
+  const dates = [];
+  for (const statement of entry.dash.statements || []) {
+    for (const match of (statement.period || "").matchAll(/(\d{2})\.(\d{2})\.(\d{4})/g)) {
+      dates.push({ label: match[0], key: match[3] + match[2] + match[1] });
+    }
+  }
+  dates.sort((a, b) => a.key.localeCompare(b.key));
+  if (dates.length) {
+    const first = dates[0].label, last = dates.at(-1).label;
+    return first === last ? first : `${first} – ${last}`;
+  }
+  const months = (entry.dash.months_detail || []).map((month) => month.key)
+    .filter((month) => /^\d{4}-\d{2}$/.test(month)).sort();
+  if (months.length) {
+    const format = (key) => `${key.slice(5)}/${key.slice(0, 4)}`;
+    const first = format(months[0]), last = format(months.at(-1));
+    return first === last ? first : `${first} – ${last}`;
+  }
+  return entry.period;
+}
+
 function historyCard(entry, index) {
   const [main, light, band] = HISTORY_SKINS[index % HISTORY_SKINS.length];
-  const score = entry.report ? `${entry.report.score} из 100` : "не собран";
+  const score = historyScore(entry);
+  const timestamp = entry.reviewedAt ?? entry.created;
+  const date = Number.isFinite(timestamp)
+    ? new Date(timestamp).toLocaleDateString("ru-RU")
+    : entry.when;
+  const time = Number.isFinite(timestamp)
+    ? new Date(timestamp).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    : "";
   return `
-    <article class="hist-card" data-id="${escapeHTML(entry.id)}" tabindex="0" role="button"
-             aria-label="Открыть разбор за ${escapeHTML(entry.period)}"
-             style="--c-main:${main};--c-light:${light};--c-band:${band};animation-delay:${(index * 0.05).toFixed(2)}s">
-      <span class="hist-band" aria-hidden="true"></span>
-      <span class="hist-gloss" aria-hidden="true"></span>
-      <header class="hist-head-row">
-        <div class="hist-period">
-          <b>${escapeHTML(entry.period)}</b>
-          <span>разбор от ${escapeHTML(entry.when)}</span>
-        </div>
-        <span class="hist-chip" aria-hidden="true"></span>
-      </header>
-      <div class="hist-parts">
-        <button class="hist-part" data-open="dash" data-id="${escapeHTML(entry.id)}">
-          <b>Траты</b>
-          <span class="num">${money(entry.spent)}</span>
-        </button>
-        <button class="hist-part" data-open="report" data-id="${escapeHTML(entry.id)}">
-          <b>Разбор</b>
-          <span class="num">${escapeHTML(score)}</span>
-        </button>
-      </div>
-    </article>`;
+    <button class="hist-card" type="button" data-id="${escapeHTML(entry.id)}" aria-haspopup="dialog"
+            style="--c-main:${main};--c-light:${light};--c-band:${band}">
+      <span class="hist-chip" aria-hidden="true"></span>
+      <span class="hist-period">
+        <small>Период выписки</small>
+        <b>${escapeHTML(historyCardPeriod(entry))}</b>
+      </span>
+      <span class="hist-card-foot">
+        <span class="hist-date">
+          <small>Дата разбора</small>
+          <span><b class="num">${escapeHTML(date)}</b>${time ? ` <span class="hist-time num">${time}</span>` : ""}</span>
+        </span>
+        <span class="hist-score">
+          <small>Рейтинг</small>
+          ${score === null ? "<b>Нет оценки</b>" : `<span><b class="num">${score}</b><span class="hist-scale"> / 100</span></span>`}
+        </span>
+      </span>
+    </button>`;
 }
 
 function renderHistory() {
   const deck = $("history-deck");
   if (!deck) return;
   const list = readHistory();
+  const scores = list.map(historyScore).filter((score) => score !== null);
+  const average = scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null;
+  $("profile-rating-score").textContent = average === null
+    ? "Пока нет оценок"
+    : average.toLocaleString("ru-RU", { maximumFractionDigits: 1 });
+  $("profile-rating-scale").hidden = average === null;
 
   $("history-error").hidden = !state.historySaveFailed;
   $("history-empty").hidden = list.length > 0;
   $("history-clear").hidden = list.length === 0;
   deck.innerHTML = list.map(historyCard).join("");
 
-  deck.querySelectorAll(".hist-card").forEach((card) => {
-    const entry = list.find((e) => e.id === card.dataset.id);
-    card.onclick = (event) => {
-      const part = event.target.closest(".hist-part");
-      openHistory(entry, part ? part.dataset.open : "dash", card);
-    };
-    card.onkeydown = (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        openHistory(entry, "dash", card);
-      }
-    };
+  deck.querySelectorAll(".hist-card").forEach((card, index) => {
+    card.onclick = () => openHistory(list[index], card);
   });
 }
 
@@ -1411,12 +1441,15 @@ function growFrom(card) {
   });
 }
 
-function openHistory(entry, page, card) {
+function openHistory(entry, card) {
   if (!entry) return;
   histSource = card || null;
 
   $("hist-title").textContent = entry.period;
-  $("hist-when").textContent = `разбор от ${entry.when}`;
+  const when = entry.reviewedAt
+    ? new Date(entry.reviewedAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "medium" })
+    : entry.when;
+  $("hist-when").textContent = `разбор от ${when}`;
 
   renderDash(entry.dash, $("hist-dash"));
   if (entry.report) {
@@ -1432,13 +1465,14 @@ function openHistory(entry, page, card) {
 
   histModal.hidden = false;
   document.body.classList.add("locked");
-  setHistPage(page === "report" ? 1 : 0, false);
-  if (card) growFrom(card);
+  setHistPage(0, false);
+  $("hist-close").focus({ preventScroll: true });
+  if (card && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) growFrom(card);
 }
 
 function closeHistory() {
   const sheet = $("hist-sheet");
-  if (histSource) {
+  if (histSource && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const from = histSource.getBoundingClientRect();
     const to = sheet.getBoundingClientRect();
     sheet.style.transition = "transform 0.3s ease-in, opacity 0.3s ease-in";
@@ -1450,19 +1484,29 @@ function closeHistory() {
       histModal.hidden = true;
       sheet.style.cssText = "";
       document.body.classList.remove("locked");
+      histSource?.focus({ preventScroll: true });
     }, 280);
     return;
   }
   histModal.hidden = true;
   document.body.classList.remove("locked");
+  histSource?.focus({ preventScroll: true });
 }
 
-$("history-open").onclick = () => {
-  const panel = $("history-panel");
-  const open = panel.hidden;
-  panel.hidden = !open;
+function setHistoryOpen(open) {
+  $("history-panel").hidden = !open;
   $("history-open").setAttribute("aria-expanded", String(open));
+  $("profile-rating").setAttribute("aria-expanded", String(open));
   if (open) renderHistory();
+}
+
+$("history-open").onclick = () => setHistoryOpen($("history-panel").hidden);
+$("profile-rating").onclick = () => {
+  setHistoryOpen(true);
+  const heading = $("history-heading");
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
 };
 
 $("history-clear").onclick = () => {
