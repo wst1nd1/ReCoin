@@ -1426,11 +1426,11 @@ function historyCard(entry, index) {
       <span class="hist-card-foot">
         <span class="hist-date">
           <small>Дата</small>
-          <span><b class="num">${escapeHTML(date)}</b>${time ? ` <span class="hist-time num">${time}</span>` : ""}</span>
+          <span class="hist-date-value"><b class="num">${escapeHTML(date)}</b>${time ? ` <span class="hist-time num">${time}</span>` : ""}</span>
         </span>
         <span class="hist-score">
           <small>Рейтинг</small>
-          ${score === null ? "<b>Нет оценки</b>" : `<span><b class="num">${score}</b><span class="hist-scale"> / 100</span></span>`}
+          ${score === null ? "<b>Нет оценки</b>" : `<span class="hist-score-value"><b class="num">${score}</b><span class="hist-scale"> / 100</span></span>`}
         </span>
       </span>
     </button>`;
