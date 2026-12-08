@@ -212,13 +212,12 @@ def parse_statement(data: bytes) -> tuple[list[Transaction], ParseReport]:
             "Возможно, это выписка другого банка или PDF со сканами вместо текста."
         )
     else:
-        income = sum((t.amount for t in transactions if t.amount > 0), Decimal(0))
-        expense = sum((t.abs_amount for t in transactions if t.amount < 0), Decimal(0))
-        if not report.matches_stated(income, expense):
-            report.warnings.append(
-                f"Наши итоги ({expense:.2f} ₽ расходов) расходятся с указанными в выписке "
-                f"({report.stated_expense:.2f} ₽). Часть операций могла не распознаться."
-            )
+        report.parsed_income = sum((t.amount for t in transactions if t.amount > 0), Decimal(0))
+        report.parsed_expense = sum((t.abs_amount for t in transactions if t.amount < 0), Decimal(0))
+        differences = report.reconciliation
+        for name, label in (("income", "поступлениям"), ("expense", "списаниям")):
+            if delta := differences.get(name):
+                report.warnings.append(f"Расхождение по {label} на {abs(delta):.2f} ₽.")
 
     return transactions, report
 

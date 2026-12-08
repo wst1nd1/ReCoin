@@ -237,6 +237,7 @@ section.how {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 94%, transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 94%, transparent 100%);
 }
+.swarm > canvas { position: absolute; top: 0; left: 0; display: block; width: 100%; }
 
 section.how > h2,
 section.how > .cards { position: relative; z-index: 1; }

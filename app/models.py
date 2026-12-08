@@ -16,6 +16,8 @@ KIND_PERSON = "person"               # перевод физлицу / от фи
 KIND_CASHBACK = "cashback"           # кэшбэк, проценты, бонусы
 KIND_INCOME = "income"               # зарплата и прочие поступления
 KIND_CASH = "cash"                   # снятие наличных
+KIND_REFUND = "refund"               # возврат оплаты покупки
+UNIDENTIFIED_SBP = "сбп-без-номера"
 
 
 @dataclass
@@ -60,6 +62,20 @@ class ParseReport:
     account: str | None = None             # номер лицевого счёта
     source: str = ""                       # имя загруженного файла
     warnings: list[str] = field(default_factory=list)
+    parsed_income: Decimal | None = None
+    parsed_expense: Decimal | None = None
+
+    @property
+    def reconciliation(self) -> dict[str, Decimal]:
+        differences = {}
+        for key, stated, parsed in (
+            ("income", self.stated_income, self.parsed_income),
+            ("expense", self.stated_expense, self.parsed_expense),
+        ):
+            if stated is not None and parsed is not None:
+                delta = parsed - stated
+                differences[key] = delta if abs(delta) > Decimal("0.01") else Decimal(0)
+        return differences
 
     def matches_stated(self, income: Decimal, expense: Decimal, tol: Decimal = Decimal("0.01")) -> bool:
         """Сошлись ли наши суммы с теми, что банк напечатал в выписке."""
@@ -84,6 +100,9 @@ class Counterparty:
     contract: str | None = None      # номер договора, если он виден в описании перевода
     significant: bool = False        # оборот заметный на фоне общих трат
     pending: str | None = None       # None | "choice" (чей счёт?) | "upload" (ждём выписку)
+
+    transactions: list[Transaction] = field(default_factory=list)
+    counted_expense: Decimal = Decimal(0)
 
     @property
     def netto(self) -> Decimal:

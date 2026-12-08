@@ -3,23 +3,29 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
+from threading import BoundedSemaphore
 from datetime import datetime
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import anyio
 from fastapi import BackgroundTasks, Cookie, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as MultipartFile
+from starlette.formparsers import MultiPartException
 from starlette.requests import Request
 
 from . import agent, analytics, auth, fallback, mailer, netting, portfolio
 from .categorizer import categorize_all, clean_merchant
 from .config import data_dir, get_settings
+from .models import KIND_PERSON, UNIDENTIFIED_SBP, Transaction
 from .parser import parse_statement
 
 log = logging.getLogger(__name__)
@@ -28,6 +34,13 @@ BASE_DIR = Path(__file__).resolve().parent
 # Выписка за год занимает единицы мегабайтов. Предел держится низким:
 # разбор крупного файла упирается в память сервера.
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024
+MAX_UPLOAD_FILES = 4
+MAX_UPLOAD_REQUEST_BYTES = MAX_UPLOAD_BYTES * MAX_UPLOAD_FILES + 1024 * 1024
+UPLOAD_QUEUE_TIMEOUT = 8
+UPLOAD_BUSY = "Очередь разбора занята. Повторите загрузку."
+UPLOAD_TOO_LARGE = "Суммарный размер файлов превышает 48 МБ."
+_upload_slots = BoundedSemaphore(3)
+_upload_worker = anyio.CapacityLimiter(1)
 SESSION_TTL_SECONDS = 60 * 60 * 3
 MAX_SESSIONS = 200
 AUTH_COOKIE = "recoin_auth"
@@ -90,6 +103,10 @@ def _get_session(user: auth.User) -> Session:
 
 def _money(value: Decimal | int | float) -> int:
     return int(round(float(value)))
+
+
+def _kopecks(value: Decimal) -> int:
+    return int(round(value * 100))
 
 
 def _asset_version() -> str:
@@ -178,6 +195,9 @@ def _build_state(session: Session) -> dict[str, Any]:
                     "bank": s.report.bank,
                     "source": s.report.source,
                     "warnings": s.report.warnings,
+                    "reconciliation": {
+                        key: _kopecks(delta) for key, delta in s.report.reconciliation.items()
+                    },
                 }
                 for s in session.statements
             ],
@@ -190,6 +210,7 @@ def _build_state(session: Session) -> dict[str, Any]:
                 "living_expense": _money(report.living_expense),
                 "per_month": _money(report.living_expense / report.months),
                 "income": _money(report.income),
+                "refunded": _kopecks(result.refunded),
                 "average_check": _money(report.average_check),
                 "operations": report.transactions_count,
                 "optional": _money(report.optional_amount),
@@ -392,17 +413,73 @@ async def status(recoin_auth: str | None = Cookie(default=None)):
 
 @app.post("/api/upload")
 async def upload(
-    files: list[UploadFile] = File(...),
+    request: Request,
     recoin_auth: str | None = Cookie(default=None),
 ):
     """Загрузка одной или нескольких выписок."""
-    user = _require_user(recoin_auth)
-    session = _get_session(user)
+    session = _get_session(_require_user(recoin_auth))
+    content_length = request.headers.get("content-length", "0")
+    if content_length.isascii() and content_length.isdecimal():
+        if len(content_length) > 12 or int(content_length) > MAX_UPLOAD_REQUEST_BYTES:
+            raise HTTPException(status_code=413, detail=UPLOAD_TOO_LARGE)
+
+    if not _upload_slots.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail=UPLOAD_BUSY, headers={"Retry-After": str(UPLOAD_QUEUE_TIMEOUT)})
+    try:
+        try:
+            with anyio.fail_after(UPLOAD_QUEUE_TIMEOUT):
+                await _upload_worker.acquire()
+        except TimeoutError as exc:
+            raise HTTPException(
+                status_code=429, detail=UPLOAD_BUSY, headers={"Retry-After": str(UPLOAD_QUEUE_TIMEOUT)}
+            ) from exc
+        try:
+            return await _read_upload(request, session)
+        finally:
+            _upload_worker.release()
+    finally:
+        _upload_slots.release()
+
+
+async def _read_upload(request: Request, session: Session) -> JSONResponse:
+    bytes_read = 0
+
+    async def receive():
+        nonlocal bytes_read
+        message = await request.receive()
+        bytes_read += len(message.get("body", b""))
+        if bytes_read > MAX_UPLOAD_REQUEST_BYTES:
+            raise MultiPartException(UPLOAD_TOO_LARGE)
+        return message
+
+    if request.headers.get("content-type", "").partition(";")[0].lower().strip() != "multipart/form-data":
+        raise HTTPException(status_code=400, detail="Добавьте PDF-выписку.")
+    limited = Request(request.scope, receive=receive)
+    try:
+        async with limited.form(max_files=MAX_UPLOAD_FILES, max_fields=64) as form:
+            files = form.getlist("files")
+            if not files or not all(isinstance(file, MultipartFile) for file in files):
+                raise HTTPException(status_code=400, detail="Добавьте PDF-выписку.")
+            replace = {value for value in form.getlist("replace") if isinstance(value, str)}
+            return await _upload_statements(files, replace, session)
+    except HTTPException as exc:
+        if exc.detail == UPLOAD_TOO_LARGE:
+            raise HTTPException(status_code=413, detail=UPLOAD_TOO_LARGE) from exc
+        if str(exc.detail).startswith("Too many files"):
+            raise HTTPException(status_code=400, detail=f"Можно загрузить до {MAX_UPLOAD_FILES} файлов за раз.") from exc
+        raise
+
+
+async def _upload_statements(files: list[MultipartFile], replace: set[str], session: Session) -> JSONResponse:
     accepted = 0
     problems: list[str] = []
+    conflicts = []
 
-    for upload_file in files:
-        raw = await upload_file.read()
+    for index, upload_file in enumerate(files):
+        if upload_file.size is not None and upload_file.size > MAX_UPLOAD_BYTES:
+            problems.append(f"{upload_file.filename}: файл больше 12 МБ")
+            continue
+        raw = await upload_file.read(MAX_UPLOAD_BYTES + 1)
         if len(raw) > MAX_UPLOAD_BYTES:
             problems.append(f"{upload_file.filename}: файл больше 12 МБ")
             continue
@@ -431,18 +508,28 @@ async def upload(
             continue
 
         report.source = upload_file.filename or "выписка"
-        # Повторную загрузку того же счёта за тот же период заменяем, а не дублируем.
-        session.statements = [
-            s for s in session.statements
-            if not (s.report.contract and s.report.contract == report.contract
-                    and s.report.period_start == report.period_start)
-        ]
-        session.statements.append(
-            portfolio.Statement(
-                report=report,
-                transactions=await run_in_threadpool(categorize_all, transactions),
-            )
+        statement = portfolio.Statement(
+            report=report,
+            transactions=await run_in_threadpool(categorize_all, transactions),
         )
+        overlapping = [old for old in session.statements if statement.overlaps(old)]
+        overlapping_ids = {old.upload_id for old in overlapping}
+        partial = [old for old in overlapping if old.bounds != statement.bounds]
+        if partial and (len(files) != 1 or replace != overlapping_ids):
+            conflicts.append({
+                "index": index,
+                "source": report.source,
+                "previous": [
+                    {"id": old.upload_id, "source": old.report.source or old.label}
+                    for old in overlapping
+                ],
+            })
+            continue
+
+        session.statements = [
+            old for old in session.statements if old.upload_id not in overlapping_ids
+        ]
+        session.statements.append(statement)
         accepted += 1
 
     if not session.statements:
@@ -452,6 +539,7 @@ async def upload(
     payload = state["payload"]
     payload["problems"] = problems
     payload["accepted"] = accepted
+    payload["conflicts"] = conflicts
     return JSONResponse(payload)
 
 
@@ -473,7 +561,102 @@ def set_accounts(body: dict, recoin_auth: str | None = Cookie(default=None)):
     allowed_owner = {netting.OWNER_SELF, netting.OWNER_OTHER}
     session.account_owner = {k: v for k, v in owner.items() if v in allowed_owner}
 
-    return JSONResponse(_build_state(session)["payload"])
+    state = _build_state(session)
+    payload = state["payload"]
+    payload["spending_breakdown"] = _spending_breakdown(state["portfolio"], state["netting"])
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+def _spending_breakdown(folio: portfolio.Portfolio, result: netting.NettingResult) -> dict[str, Any]:
+    def mask_numbers(text: str) -> str:
+        return re.sub(
+            r"(?<!\w)\+?\d(?:[\s()-]*\d){5,}(?!\w)",
+            lambda match: "•••• " + re.sub(r"\D", "", match[0])[-4:],
+            text,
+        )
+
+    sources = {}
+    for statement in folio.statements:
+        source = statement.report.source
+        label = f"{source} · {statement.label}" if source and statement.contract else statement.label
+        sources.update((id(tx), mask_numbers(label)) for tx in statement.transactions)
+
+    def group(title: str, reason: str, counted: Decimal, transactions: list[Transaction]) -> dict:
+        debits = sum((tx.abs_amount for tx in transactions if tx.is_expense), Decimal(0))
+        return {
+            "title": mask_numbers(title),
+            "reason": reason,
+            "debited": _kopecks(debits),
+            "counted": _kopecks(counted),
+            "operations": [
+                {
+                    "date": tx.date.strftime("%d.%m.%Y"),
+                    "description": mask_numbers(tx.description),
+                    "source": sources[id(tx)],
+                    "amount": _kopecks(tx.amount),
+                }
+                for tx in transactions
+            ],
+        }
+
+    groups = []
+    direct_debits = [tx for tx in result.purchases if tx.is_expense]
+    if direct_debits:
+        groups.append(group(
+            "Покупки и другие списания",
+            "Суммы этих списаний полностью включены в итог.",
+            result.net_expense - result.transfer_expense + result.refunded,
+            direct_debits,
+        ))
+    if result.refunds:
+        groups.append(group(
+            "Возвраты покупок",
+            "Возвраты уменьшают траты в периоде зачисления.",
+            -result.refunded,
+            result.refunds,
+        ))
+
+    account_reasons = {
+        netting.ACC_SAVINGS: "Движение по накопительному счёту исключено из трат.",
+        netting.ACC_CREDIT: "В итог включено погашение долга за вычетом поступлений с кредитного счёта.",
+        netting.ACC_NEUTRAL: "Переводы по своему счёту исключены из трат.",
+        netting.ACC_UNKNOWN: "Переводы по счёту без указанного типа исключены из трат.",
+    }
+    for party in result.counterparties.values():
+        if not party.outgoing:
+            continue
+        if party.override == netting.OVERRIDE_IGNORE:
+            reason = "Группа исключена из расчёта."
+        elif party.key == UNIDENTIFIED_SBP:
+            reason = "Банк не указал контрагента. Эти переводы объединены, итог рассчитан по общему остатку."
+        elif party.kind == KIND_PERSON:
+            reason = (
+                "Суммы этих списаний полностью включены в итог."
+                if party.override == netting.OVERRIDE_EXPENSE
+                else "В итог входит непокрытый остаток по этому получателю. Разница до одного рубля включительно считается нулём."
+            )
+        elif party.pending:
+            reason = "Переводы исключены до уточнения счёта или загрузки его выписки."
+        else:
+            reason = account_reasons[party.account_type]
+        groups.append(group(party.title, reason, party.counted_expense, party.transactions))
+
+    if folio.paired_transfers:
+        paired = group(
+            "Переводы между загруженными счетами",
+            "У каждого перевода есть списание и встречное зачисление. Обе операции исключены из трат.",
+            Decimal(0),
+            [tx for pair in reversed(folio.paired_transfers) for tx in pair],
+        )
+        for index, row in enumerate(paired["operations"]):
+            row["pair"] = index // 2 + 1
+        groups.append(paired)
+
+    return {
+        "debited": _kopecks(result.gross_expense + folio.internal_volume),
+        "counted": _kopecks(result.net_expense),
+        "groups": groups,
+    }
 
 
 @app.post("/api/questions")

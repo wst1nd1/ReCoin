@@ -76,8 +76,14 @@ function money(value) {
   return new Intl.NumberFormat("ru-RU").format(Math.round(value)) + " ₽";
 }
 
+const HTML_ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => HTML_ENTITIES[char]);
+}
+
 function catColor(name) {
-  return CAT_COLORS[name] || FALLBACK_COLOR;
+  return Object.hasOwn(CAT_COLORS, name) ? CAT_COLORS[name] : FALLBACK_COLOR;
 }
 
 function plural(n, one, few, many) {
@@ -203,6 +209,7 @@ $("logout").onclick = async () => {
 
 const drop = $("drop");
 const fileInput = $("file");
+let uploadConflicts = [];
 
 ["dragenter", "dragover"].forEach((ev) =>
   drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("hot"); })
@@ -218,9 +225,35 @@ fileInput.addEventListener("change", () => {
 });
 $("add-more").onclick = () => fileInput.click();
 
-async function upload(files) {
+function renderUploadConflicts() {
+  const root = $("upload-conflicts");
+  root.replaceChildren();
+  for (const conflict of uploadConflicts) {
+    const card = document.createElement("section");
+    card.className = "card upload-conflict";
+    card.innerHTML = `
+      <b>Периоды выписок пересекаются</b>
+      <p class="muted" data-filenames></p>
+      <p class="muted">При замене ранее загруженные выписки будут удалены из текущего расчёта целиком.</p>
+      <button class="btn ghost" type="button" data-keep>Оставить загруженные</button>
+      <button class="btn" type="button" data-replace>Использовать новую выписку</button>`;
+    card.querySelector("[data-filenames]").textContent =
+      [conflict.source, ...conflict.previous.map((statement) => statement.source)].join(" · ");
+    card.querySelector("[data-keep]").onclick = () => {
+      uploadConflicts = uploadConflicts.filter((item) => item !== conflict);
+      renderUploadConflicts();
+    };
+    card.querySelector("[data-replace]").onclick = () => upload([conflict.file], conflict);
+    root.append(card);
+  }
+}
+
+async function upload(files, replacement = null) {
+  if (drop.classList.contains("busy")) return;
+  files = Array.from(files);
   const form = new FormData();
   for (const f of files) form.append("files", f);
+  for (const statement of replacement?.previous || []) form.append("replace", statement.id);
 
   drop.classList.add("busy");
   $("drop-title").textContent = "Читаю выписку…";
@@ -236,11 +269,14 @@ async function upload(files) {
     state.data = body;
     renderFiles(body);
     renderAccounts(body);
+    uploadConflicts = uploadConflicts.filter((item) => item !== replacement);
+    uploadConflicts.push(...(body.conflicts || []).map((item) => ({ ...item, file: files[item.index] })));
+    renderUploadConflicts();
     $("upload-actions").hidden = false;
     $("drop-title").textContent = "Выписка загружена";
     $("drop-sub").textContent = "можно добавить ещё одну";
   } catch (err) {
-    $("upload-error").innerHTML = `<div class="err">${err.message}</div>`;
+    $("upload-error").innerHTML = `<div class="err">${escapeHTML(err.message)}</div>`;
     $("drop-title").textContent = "Перетащите выписку в PDF";
     $("drop-sub").textContent = "или нажмите, чтобы выбрать файл";
   } finally {
@@ -249,20 +285,39 @@ async function upload(files) {
   }
 }
 
+function reconciliationLabel(totals = {}) {
+  const { income, expense } = totals;
+  if (income || expense) {
+    const differences = [
+      expense ? `<span>Расхождение по списаниям</span> ${breakdownMoney(Math.abs(expense))}` : "",
+      income ? `<span>Расхождение по поступлениям</span> ${breakdownMoney(Math.abs(income))}` : "",
+    ].filter(Boolean);
+    return `<div class="file-check file-check-warning">${differences.join(" · ")}</div>`;
+  }
+  if (income === undefined && expense === undefined) {
+    return '<div class="file-check muted">В выписке нет итогов для сверки</div>';
+  }
+  if (income === undefined || expense === undefined) {
+    return '<div class="file-check muted">Сверена часть итогов</div>';
+  }
+  return '<div class="file-check file-check-ok">Суммы совпали</div>';
+}
+
 function renderFiles(data) {
   const rows = data.statements.map((s) => `
     <div class="file">
       <span class="ok">✓</span>
       <div>
-        <b>${s.source}</b>
-        <div class="muted">${s.bank}${s.period ? ", " + s.period : ""}</div>
+        <b>${escapeHTML(s.source)}</b>
+        <div class="muted">${escapeHTML(s.bank)}${s.period ? ", " + escapeHTML(s.period) : ""}</div>
+        ${reconciliationLabel(s.reconciliation)}
       </div>
-      <span class="meta">${s.parsed} ${plural(s.parsed, "операция", "операции", "операций")}</span>
+      <span class="meta">${Number(s.parsed)} ${plural(s.parsed, "операция", "операции", "операций")}</span>
     </div>`).join("");
 
-  const notes = (data.notes || []).map((n) => `<p class="muted">${n}</p>`).join("");
+  const notes = (data.notes || []).map((n) => `<p class="muted">${escapeHTML(n)}</p>`).join("");
   const problems = (data.problems || []).length
-    ? `<div class="err">${data.problems.join("<br>")}</div>` : "";
+    ? `<div class="err">${data.problems.map(escapeHTML).join("<br>")}</div>` : "";
 
   $("files").innerHTML = rows + notes + problems;
 }
@@ -273,13 +328,13 @@ function accountCard(a) {
   return `
     <div class="acc">
       <div class="who">
-        <b>${a.title}</b>
+        <b>${escapeHTML(a.title)}</b>
         <div class="flow">
           пришло <em>${money(a.incoming)}</em> · ушло <em>${money(a.outgoing)}</em> ·
           ${a.netto < 0 ? "не вернулось" : "сверх ушедшего"} <em>${money(Math.abs(a.netto))}</em>
         </div>
       </div>
-      <select data-key="${a.key}" class="acc-type">
+      <select data-key="${escapeHTML(a.key)}" class="acc-type">
         <option value="unknown"${a.type === "unknown" ? " selected" : ""}>Выберите назначение</option>
         <option value="savings"${a.type === "savings" ? " selected" : ""}>Накопительный счёт или вклад</option>
         <option value="credit"${a.type === "credit" ? " selected" : ""}>Кредитная карта</option>
@@ -294,11 +349,11 @@ function pendingCard(p) {
   const picked = state.accountOwner[p.key];
   const btn = (value, label) =>
     `<button class="choice-btn${picked === value ? " picked" : ""}"
-       data-key="${p.key}" data-choice="${value}">${label}</button>`;
+       data-key="${escapeHTML(p.key)}" data-choice="${value}">${label}</button>`;
   return `
     <div class="acc">
       <div class="who">
-        <b>${p.title}</b>
+        <b>${escapeHTML(p.title)}</b>
         <div class="flow">пришло <em>${money(p.incoming)}</em> · ушло <em>${money(p.outgoing)}</em></div>
       </div>
       <div class="choice-buttons">
@@ -312,7 +367,7 @@ function awaitingCard(a) {
   return `
     <div class="acc awaiting">
       <div class="who">
-        <b>${a.title}</b>
+        <b>${escapeHTML(a.title)}</b>
         <div class="flow">пришло <em>${money(a.incoming)}</em> · ушло <em>${money(a.outgoing)}</em> – ждём выписку по этому счёту</div>
       </div>
       <button class="btn ghost" data-goto-upload>Загрузить выписку</button>
@@ -391,7 +446,7 @@ function chartGeometry(months) {
   const min = Math.min(...values, 0);
   const span = max - min || 1;
 
-  const x = (i) => padL + (i * (w - padL - padR)) / Math.max(1, months.length - 1);
+  const x = (i) => months.length === 1 ? w / 2 : padL + (i * (w - padL - padR)) / (months.length - 1);
   const y = (v) => padT + (1 - (v - min) / span) * (h - padT - padB);
   return { x, y, max, min, points: months.map((m, i) => [x(i), y(m.amount)]) };
 }
@@ -423,7 +478,7 @@ function spark(months) {
     : new Set([0, Math.floor((months.length - 1) / 2), months.length - 1]);
   const labels = months.map((m, i) =>
     marks.has(i)
-      ? `<text x="${x(i).toFixed(1)}" y="${h - 8}" text-anchor="${i === 0 ? "start" : i === months.length - 1 ? "end" : "middle"}">${m.label.replace(/ \d{4}$/, "")}</text>`
+      ? `<text x="${x(i).toFixed(1)}" y="${h - 8}" text-anchor="${months.length === 1 ? "middle" : i === 0 ? "start" : i === months.length - 1 ? "end" : "middle"}">${escapeHTML(m.label.replace(/ \d{4}$/, ""))}</text>`
       : ""
   ).join("");
 
@@ -439,9 +494,11 @@ function spark(months) {
           </linearGradient>
         </defs>
         ${guides}
-        <path class="band draw" style="fill:url(#${fillId})" d="${area}"/>
+        ${line ? `<path class="band draw" style="fill:url(#${fillId})" d="${area}"/>` : ""}
         <line class="avg" x1="${padL}" y1="${y(avg).toFixed(1)}" x2="${w - padR}" y2="${y(avg).toFixed(1)}"/>
-        <path class="line draw" d="${line}"/>
+        ${line
+          ? `<path class="line draw" d="${line}"/>`
+          : `<circle class="hot-dot" cx="${x(0)}" cy="${y(months[0].amount)}" r="5"/>`}
         <g class="spark-cursor"></g>
         ${labels}
       </svg>
@@ -473,7 +530,7 @@ function bindChart(months, root = document) {
     tip.hidden = false;
     tip.style.left = `${(px / w) * 100}%`;
     tip.style.top = `${(py / h) * 100}%`;
-    tip.innerHTML = `${money(months[index].amount)}<small>${months[index].label}</small>`;
+    tip.innerHTML = `${money(months[index].amount)}<small>${escapeHTML(months[index].label)}</small>`;
   };
 
   const nearest = (clientX) => {
@@ -562,9 +619,9 @@ function bindDonut(categories, root = document) {
     });
     rows.forEach((r, i) => r.classList.toggle("hot", i === index));
     center.innerHTML = `
-      <div class="cap">${cat.name}</div>
+      <div class="cap">${escapeHTML(cat.name)}</div>
       <div class="val num">${money(cat.amount)}</div>
-      <div class="pct num">${cat.share}%</div>`;
+      <div class="pct num">${Number(cat.share)}%</div>`;
   };
 
   segments.forEach((seg, i) => {
@@ -580,19 +637,95 @@ function bindDonut(categories, root = document) {
 
 /* ---------- дашборд ---------- */
 
+const exactMoney = new Intl.NumberFormat("ru-RU", {
+  style: "currency", currency: "RUB", minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+
+function breakdownMoney(kopecks) {
+  return exactMoney.format(kopecks / 100);
+}
+
+function bindSpendingBreakdown(panel, breakdown) {
+  const content = panel.querySelector("[data-spending-groups]");
+  panel.addEventListener("toggle", () => {
+    if (!panel.open || content.hasChildNodes()) return;
+    if (!breakdown.groups.length) {
+      content.textContent = "За этот период списаний нет.";
+      return;
+    }
+    for (const group of breakdown.groups) {
+      const section = document.createElement("details");
+      section.className = "spending-group";
+      section.innerHTML = `
+        <summary><span class="spending-group-title"></span><b class="num"></b></summary>
+        <p class="spending-reason"></p>
+        <dl class="spending-totals">
+          <div><dt>Списано</dt><dd class="num"></dd></div>
+          <div><dt>Исключено</dt><dd class="num"></dd></div>
+          <div><dt>Вошло в итог</dt><dd class="num"></dd></div>
+        </dl>
+        <ul class="spending-operations"></ul>
+        <button class="btn ghost spending-more" type="button" hidden>Показать ещё операции</button>`;
+      section.querySelector(".spending-group-title").textContent = group.title;
+      section.querySelector("summary b").textContent = breakdownMoney(group.counted);
+      section.querySelector(".spending-reason").textContent = group.reason;
+      const amounts = [group.debited, group.debited - group.counted, group.counted];
+      section.querySelectorAll("dd").forEach((item, index) => {
+        item.textContent = breakdownMoney(amounts[index]);
+      });
+
+      const list = section.querySelector("ul");
+      const more = section.querySelector("button");
+      let offset = 0;
+      function appendOperations() {
+        const page = group.operations.slice(offset, offset + 30);
+        const fragment = document.createDocumentFragment();
+        for (const operation of page) {
+          const row = document.createElement("li");
+          row.innerHTML = '<div><small class="spending-pair" hidden><span>Пара</span> <span></span></small><b></b><small class="spending-source"></small></div><span class="num"></span>';
+          row.querySelector("b").textContent = operation.description || "Операция без описания";
+          row.querySelector(".spending-source").textContent = `${operation.date} · ${operation.source}`;
+          if (operation.pair) {
+            const pair = row.querySelector(".spending-pair");
+            pair.lastElementChild.textContent = operation.pair;
+            pair.hidden = false;
+          }
+          row.querySelector(".num").textContent =
+            (operation.amount > 0 ? "+" : "") + breakdownMoney(operation.amount);
+          fragment.append(row);
+        }
+        list.append(fragment);
+        offset += page.length;
+        more.hidden = offset >= group.operations.length;
+      }
+      section.addEventListener("toggle", () => {
+        if (section.open && offset === 0) appendOperations();
+      });
+      more.addEventListener("click", appendOperations);
+      content.append(section);
+    }
+  });
+}
+
 function renderDash(d, root = $("dash")) {
   // Тот же разбор рисуется и в окне истории, поэтому все обращения
   // идут внутри переданного блока, а не по странице целиком.
   const live = root === $("dash");
   const t = d.totals;
-  const saved = t.gross_expense - t.net_expense;
+  const breakdown = d.spending_breakdown;
+  const debit = breakdown ? breakdownMoney(breakdown.debited) : money(t.gross_expense);
+  const counted = breakdown ? breakdownMoney(breakdown.counted) : money(t.net_expense);
+  const saved = breakdown
+    ? breakdownMoney(breakdown.debited - breakdown.counted)
+    : money(t.gross_expense - t.net_expense);
   const months = d.months_detail || [];
   const monthMax = Math.max(...months.map((m) => m.amount), 1);
 
   const extras = [
-    `<div><span>Из них покупки</span><b class="num">${money(t.living_expense)}</b></div>`,
+    `<div><span>${t.refunded > 0 ? "Покупки до возвратов" : "Из них покупки"}</span><b class="num">${money(t.living_expense)}</b></div>`,
     `<div><span>Покупок в месяц</span><b class="num">${money(t.per_month)}</b></div>`,
   ];
+  if (t.refunded > 0) extras.push(`<div><span>Возвраты покупок</span><b class="num">${breakdownMoney(t.refunded)}</b></div>`);
   if (t.saved_to_savings > 0) extras.push(`<div><span>Отложено на вклады</span><b class="num" style="color:var(--green)">${money(t.saved_to_savings)}</b></div>`);
   if (t.debt_increased > 0) extras.push(`<div><span>Долг вырос на</span><b class="num" style="color:var(--red)">${money(t.debt_increased)}</b></div>`);
   if (t.debt_repaid > 0) extras.push(`<div><span>Погашено долга</span><b class="num">${money(t.debt_repaid)}</b></div>`);
@@ -616,20 +749,24 @@ function renderDash(d, root = $("dash")) {
   root.innerHTML = `
     <div class="verdict">
       <div>
-        <p class="lead">Банк насчитал расходов</p>
-        <div class="struck num">${money(t.gross_expense)}</div>
-        <div class="real num">${money(t.net_expense)}<small>потрачено на самом деле</small></div>
-        <p class="why">Разница ${money(saved)} – это переводы между вашими счетами,
-           возвращённые долги и деньги, отложенные на вклады. Тратами они не являются.</p>
+        <p class="lead">${breakdown ? "Списания по выпискам" : "Банк насчитал расходов"}</p>
+        <div class="struck num">${debit}</div>
+        <div class="real num">${counted}<small>Учтено в тратах</small></div>
+        <p class="why"><span>Исключено из трат</span> <b class="num">${saved}</b></p>
       </div>
       <aside>${extras.join("")}</aside>
     </div>
+    ${breakdown?.groups ? `
+      <details class="card spending-breakdown" data-spending-breakdown>
+        <summary>Проверить расчёт</summary>
+        <div data-spending-groups></div>
+      </details>` : ""}
 
     <div class="grid three" style="margin-bottom:14px">
       <div class="card stat"><b class="num">${money(t.average_check)}</b><span>средний чек</span></div>
-      <div class="card stat"><b class="num">${t.operations}</b><span>операций разобрано</span></div>
+      <div class="card stat"><b class="num">${Number(t.operations)}</b><span>операций разобрано</span></div>
       <div class="card stat sand explain" data-optional tabindex="0" role="button" aria-expanded="false">
-        <b class="num">${t.optional_share}%</b>
+        <b class="num">${Number(t.optional_share)}%</b>
         <span>необязательные траты</span>
         <div class="explain-body"><span>Сюда попадают кафе и доставка, развлечения,
           ставки, подписки, одежда и красота. Это статьи, которые сокращаются без
@@ -654,9 +791,9 @@ function renderDash(d, root = $("dash")) {
             ${d.categories.slice(0, 8).map((c, i) => `
               <div class="legend-row" style="animation-delay:${(i * 0.05).toFixed(2)}s">
                 <i style="background:${catColor(c.name)}"></i>
-                <span class="nm">${c.name}</span>
+                <span class="nm">${escapeHTML(c.name)}</span>
                 <span class="amt num">${money(c.amount)}</span>
-                <span class="pct num">${c.share}%</span>
+                <span class="pct num">${Number(c.share)}%</span>
               </div>`).join("")}
           </div>
         </div>
@@ -670,7 +807,7 @@ function renderDash(d, root = $("dash")) {
         <div class="rows">
           ${d.merchants.slice(0, 8).map((m) => `
             <div class="row">
-              <div class="t"><b>${m.name}</b><span>${m.category} · ${m.count} ${plural(m.count, "раз", "раза", "раз")}</span></div>
+              <div class="t"><b>${escapeHTML(m.name)}</b><span>${escapeHTML(m.category)} · ${Number(m.count)} ${plural(m.count, "раз", "раза", "раз")}</span></div>
               <div class="v num">${money(m.amount)}</div>
             </div>`).join("")}
         </div>
@@ -683,7 +820,7 @@ function renderDash(d, root = $("dash")) {
           <div class="rows">
             ${(d.regulars.length ? d.regulars : d.biggest).slice(0, 6).map((r) => `
               <div class="row">
-                <div class="t"><b>${r.name}</b><span>${r.category}${r.count ? ` · ${r.count} ${plural(r.count, "раз", "раза", "раз")}` : ` · ${r.date}`}</span></div>
+                <div class="t"><b>${escapeHTML(r.name)}</b><span>${escapeHTML(r.category)}${r.count ? ` · ${Number(r.count)} ${plural(r.count, "раз", "раза", "раз")}` : ` · ${escapeHTML(r.date)}`}</span></div>
                 <div class="v num">${money(r.per_year || r.amount)}${r.per_year ? "<span>в год</span>" : ""}</div>
               </div>`).join("")}
           </div>
@@ -698,7 +835,7 @@ function renderDash(d, root = $("dash")) {
       <div class="rows months">
         ${months.map((m, i) => `
           <div class="row month-row">
-            <div class="t"><b>${m.label}</b><span>${m.count} ${plural(m.count, "операция", "операции", "операций")} · чаще всего ${m.top_category.toLowerCase()}</span></div>
+            <div class="t"><b>${escapeHTML(m.label)}</b><span>${Number(m.count)} ${plural(m.count, "операция", "операции", "операций")} · чаще всего ${escapeHTML(m.top_category.toLowerCase())}</span></div>
             <div class="mbar-cell">
               <div class="mbar"><i data-width="${Math.max(2, (m.amount / monthMax) * 100).toFixed(1)}"
                    style="transition-delay:${(i * 0.045).toFixed(2)}s"></i></div>
@@ -707,6 +844,9 @@ function renderDash(d, root = $("dash")) {
           </div>`).join("")}
       </div>
     </div>`;
+
+  const spendingPanel = root.querySelector("[data-spending-breakdown]");
+  if (spendingPanel) bindSpendingBreakdown(spendingPanel, breakdown);
 
   // Пояснение к необязательным тратам раскрывается по нажатию.
   const optional = root.querySelector("[data-optional]");
@@ -758,13 +898,13 @@ function renderQuestion() {
   const picked = state.answers[q.id];
   $("quiz").innerHTML = `
     <p class="q-count">Вопрос ${state.qIndex + 1} из ${state.questions.length}</p>
-    <h2 class="q-text">${q.text}</h2>
-    <p class="q-hint">${q.hint || ""}</p>
+    <h2 class="q-text">${escapeHTML(q.text)}</h2>
+    <p class="q-hint">${escapeHTML(q.hint)}</p>
     <div class="opts">
       ${(q.options || []).map((o) => `
-        <button class="opt${picked === o ? " picked" : ""}" data-value="${o.replace(/"/g, "&quot;")}">${o}</button>`).join("")}
+        <button class="opt${picked === o ? " picked" : ""}" data-value="${escapeHTML(o)}">${escapeHTML(o)}</button>`).join("")}
     </div>
-    <textarea id="free" placeholder="Можно ответить своими словами">${picked && !(q.options || []).includes(picked) ? picked : ""}</textarea>
+    <textarea id="free" placeholder="Можно ответить своими словами">${picked && !(q.options || []).includes(picked) ? escapeHTML(picked) : ""}</textarea>
     <div class="actions">
       <button class="btn" id="q-next">${state.qIndex === state.questions.length - 1 ? "Получить разбор" : "Дальше"}</button>
       ${state.qIndex > 0 ? '<button class="btn ghost" id="q-back">Назад</button>' : ""}
@@ -812,6 +952,7 @@ async function submitAnswers() {
 /* ---------- отчёт ---------- */
 
 function ring(score) {
+  score = Math.max(0, Math.min(100, Number(score) || 0));
   const size = 126, stroke = 11, r = (size - stroke) / 2, c = 2 * Math.PI * r;
   const filled = (score / 100) * c;
   const color = score >= 70 ? "#12a06a" : score >= 45 ? "#e8b04b" : "#d9584a";
@@ -834,7 +975,7 @@ function renderReport(r, root = $("report")) {
       ${ring(r.score)}
       <div class="txt">
         <h2>Как вы обращаетесь с деньгами</h2>
-        <p>${r.score_reason || ""}</p>
+        <p>${escapeHTML(r.score_reason)}</p>
       </div>
     </div>
 
@@ -842,12 +983,12 @@ function renderReport(r, root = $("report")) {
       <div class="card">
         <h3>Что получается</h3>
         <p class="sub">сильные стороны</p>
-        <ul class="good">${(r.strengths || []).map((s) => `<li>${s}</li>`).join("")}</ul>
+        <ul class="good">${(r.strengths || []).map((s) => `<li>${escapeHTML(s)}</li>`).join("")}</ul>
       </div>
       <div class="card">
         <h3>Что мешает</h3>
         <p class="sub">на что стоит посмотреть</p>
-        <ul class="bad">${(r.problems || []).map((s) => `<li>${s}</li>`).join("")}</ul>
+        <ul class="bad">${(r.problems || []).map((s) => `<li>${escapeHTML(s)}</li>`).join("")}</ul>
       </div>
     </div>
 
@@ -855,8 +996,8 @@ function renderReport(r, root = $("report")) {
     ${(r.advice || []).map((a, i) => `
       <div class="tip" style="animation-delay:${(0.1 + i * 0.06).toFixed(2)}s">
         <div>
-          <h4>${a.title}</h4>
-          <p>${a.text}</p>
+          <h4>${escapeHTML(a.title)}</h4>
+          <p>${escapeHTML(a.text)}</p>
         </div>
         ${a.saving_per_year > 0 ? `<div class="save"><b class="num">${money(a.saving_per_year)}</b><span>в год</span></div>` : ""}
       </div>`).join("")}
@@ -910,12 +1051,17 @@ function paintProfile(data) {
   const holder = $("profile-avatar");
   const topAvatar = document.querySelector(".user .avatar");
 
-  if (data.avatar) {
-    holder.innerHTML = `<img src="${data.avatar}" alt="">`;
-    topAvatar.innerHTML = `<img src="${data.avatar}" alt="">`;
+  if (/^\/avatar\/\d+\?v=\d+$/.test(data.avatar)) {
+    const image = document.createElement("img");
+    image.alt = "";
+    image.src = data.avatar;
+    holder.replaceChildren(image);
+    topAvatar.replaceChildren(image.cloneNode());
     $("avatar-remove").hidden = false;
   } else {
-    holder.innerHTML = `<span>${data.initials}</span>`;
+    const initials = document.createElement("span");
+    initials.textContent = data.initials;
+    holder.replaceChildren(initials);
     topAvatar.textContent = data.initials;
     $("avatar-remove").hidden = true;
   }
@@ -952,7 +1098,7 @@ $("avatar-input").addEventListener("change", async () => {
     if (!res.ok) throw new Error(body.detail || "Не получилось загрузить.");
     paintProfile(body);
   } catch (err) {
-    errorBox.innerHTML = `<div class="err">${err.message}</div>`;
+    errorBox.innerHTML = `<div class="err">${escapeHTML(err.message)}</div>`;
   } finally {
     $("avatar-input").value = "";
   }
@@ -1038,7 +1184,11 @@ function rememberDash(d) {
   entry.created = Date.now();
   entry.spent = d.totals.net_expense;
   entry.operations = d.totals.operations;
-  entry.dash = d;
+  entry.dash = { ...d };
+  if (d.spending_breakdown) {
+    const { debited, counted } = d.spending_breakdown;
+    entry.dash.spending_breakdown = { debited, counted };
+  }
 
   writeHistory([entry, ...list.filter((e) => e.id !== entry.id)]);
   state.historyId = entry.id;
@@ -1059,26 +1209,26 @@ function historyCard(entry, index) {
   const [main, light, band] = HISTORY_SKINS[index % HISTORY_SKINS.length];
   const score = entry.report ? `${entry.report.score} из 100` : "не собран";
   return `
-    <article class="hist-card" data-id="${entry.id}" tabindex="0" role="button"
-             aria-label="Открыть разбор за ${entry.period}"
+    <article class="hist-card" data-id="${escapeHTML(entry.id)}" tabindex="0" role="button"
+             aria-label="Открыть разбор за ${escapeHTML(entry.period)}"
              style="--c-main:${main};--c-light:${light};--c-band:${band};animation-delay:${(index * 0.05).toFixed(2)}s">
       <span class="hist-band" aria-hidden="true"></span>
       <span class="hist-gloss" aria-hidden="true"></span>
       <header class="hist-head-row">
         <div class="hist-period">
-          <b>${entry.period}</b>
-          <span>разбор от ${entry.when}</span>
+          <b>${escapeHTML(entry.period)}</b>
+          <span>разбор от ${escapeHTML(entry.when)}</span>
         </div>
         <span class="hist-chip" aria-hidden="true"></span>
       </header>
       <div class="hist-parts">
-        <button class="hist-part" data-open="dash" data-id="${entry.id}">
+        <button class="hist-part" data-open="dash" data-id="${escapeHTML(entry.id)}">
           <b>Траты</b>
           <span class="num">${money(entry.spent)}</span>
         </button>
-        <button class="hist-part" data-open="report" data-id="${entry.id}">
+        <button class="hist-part" data-open="report" data-id="${escapeHTML(entry.id)}">
           <b>Разбор</b>
-          <span class="num">${score}</span>
+          <span class="num">${escapeHTML(score)}</span>
         </button>
       </div>
     </article>`;
@@ -1273,7 +1423,7 @@ $("feedback-send").onclick = async () => {
     $("feedback-form").hidden = true;
     $("feedback-done").hidden = false;
   } catch (err) {
-    errorBox.innerHTML = `<div class="err">${err.message}</div>`;
+    errorBox.innerHTML = `<div class="err">${escapeHTML(err.message)}</div>`;
   } finally {
     button.disabled = false;
     button.textContent = "Отправить";

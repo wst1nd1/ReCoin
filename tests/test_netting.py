@@ -6,6 +6,8 @@ from datetime import datetime
 from decimal import Decimal
 
 from app import netting
+import pytest
+from app.categorizer import categorize_all
 from app.models import KIND_PERSON, KIND_SELF, KIND_PURCHASE, Transaction
 
 
@@ -17,6 +19,21 @@ def tx(amount: str, kind: str, counterparty: str | None = None, desc: str = "т�
         kind=kind,
         counterparty=counterparty,
     )
+
+
+@pytest.mark.parametrize(("purchase", "refund", "expected"), [
+    ("-1000", "1000", "0"),
+    ("-1000", "350.50", "649.50"),
+    (None, "350.50", "-350.50"),
+])
+def test_purchase_refunds_reduce_expense_without_counting_as_income(purchase, refund, expected):
+    operations = [tx(refund, KIND_PURCHASE, desc="Возврат покупки в магазине")]
+    if purchase:
+        operations.append(tx(purchase, KIND_PURCHASE, desc="Оплата в магазине"))
+    result = netting.compute(categorize_all(operations))
+    assert result.net_expense == Decimal(expected)
+    assert result.net_income == Decimal(0)
+    assert result.refunded == Decimal(refund)
 
 
 def test_долг_другу_вернули_полностью():

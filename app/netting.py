@@ -38,7 +38,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from .models import KIND_PERSON, KIND_SELF, Counterparty, Transaction
+from .models import KIND_PERSON, KIND_REFUND, KIND_SELF, UNIDENTIFIED_SBP, Counterparty, Transaction
 
 # Сальдо в пределах рубля считаем нулевым – это округления, а не трата.
 TOLERANCE = Decimal("1.00")
@@ -96,6 +96,11 @@ class NettingResult:
     debt_increased: Decimal = Decimal(0)    # на столько вырос долг
     unclear_outgoing: Decimal = Decimal(0)  # ушло на счета с неуточнённым назначением
     purchases: list[Transaction] = field(default_factory=list)
+    refunds: list[Transaction] = field(default_factory=list)
+
+    @property
+    def refunded(self) -> Decimal:
+        return sum((tx.amount for tx in self.refunds), Decimal(0))
 
     @property
     def saved_by_netting(self) -> Decimal:
@@ -134,8 +139,8 @@ def _title_for(key: str, kind: str) -> str:
         if key == "свой счёт":
             return "Перевод себе"
         return key.capitalize()
-    if key == "сбп-без-номера":
-        return "Входящие переводы (СБП, отправитель не указан)"
+    if key == UNIDENTIFIED_SBP:
+        return "Переводы СБП без указанного контрагента"
     if key.isdigit() and len(key) == 10:
         return f"+7 {key[:3]} {key[3:6]}-{key[6:8]}-{key[8:]}"
     return key
@@ -186,7 +191,9 @@ def compute(
         else:
             result.gross_income += tx.amount
 
-        if tx.kind in (KIND_SELF, KIND_PERSON) and tx.counterparty:
+        if tx.kind == KIND_REFUND and tx.amount > 0:
+            result.refunds.append(tx)
+        elif tx.kind in (KIND_SELF, KIND_PERSON) and tx.counterparty:
             key = merge_groups.get(tx.counterparty, tx.counterparty)
             party = result.counterparties.get(key)
             if party is None:
@@ -203,6 +210,7 @@ def compute(
             else:
                 party.incoming += tx.amount
             party.count += 1
+            party.transactions.append(tx)
         else:
             result.purchases.append(tx)
 
@@ -216,7 +224,6 @@ def compute(
     # Порог заметности считается от общих расходов – раньше он не может быть известен.
     threshold = max(SIGNIFICANT_FLOOR, result.gross_expense * SIGNIFICANT_RATIO)
 
-    transfer_expense = Decimal(0)
     transfer_income = Decimal(0)
 
     for party in result.counterparties.values():
@@ -233,10 +240,10 @@ def compute(
 
         if party.kind == KIND_PERSON:
             if party.override == OVERRIDE_EXPENSE:
-                transfer_expense += party.outgoing
+                party.counted_expense = party.outgoing
             elif netto < -TOLERANCE:
                 # Дали больше, чем вернули – разница действительно потрачена.
-                transfer_expense += -netto
+                party.counted_expense = -netto
             elif netto > TOLERANCE:
                 transfer_income += netto
             continue
@@ -271,7 +278,7 @@ def compute(
         elif chosen_type == ACC_CREDIT:
             if netto < -TOLERANCE:
                 result.debt_repaid += -netto
-                transfer_expense += -netto             # погашение долга – расход
+                party.counted_expense = -netto
             elif netto > TOLERANCE:
                 result.debt_increased += netto         # заняли у банка, не доход
         else:
@@ -279,8 +286,10 @@ def compute(
             if netto < -TOLERANCE and chosen_type == ACC_UNKNOWN:
                 result.unclear_outgoing += -netto
 
-    result.transfer_expense = transfer_expense
-    result.net_expense = non_transfer_expense + transfer_expense
+    result.transfer_expense = sum(
+        (party.counted_expense for party in result.counterparties.values()), Decimal(0)
+    )
+    result.net_expense = non_transfer_expense + result.transfer_expense - result.refunded
     result.net_income = non_transfer_income + transfer_income
     return result
 

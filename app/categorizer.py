@@ -18,7 +18,9 @@ from .models import (
     KIND_INCOME,
     KIND_PERSON,
     KIND_PURCHASE,
+    KIND_REFUND,
     KIND_SELF,
+    UNIDENTIFIED_SBP,
     Transaction,
 )
 
@@ -262,7 +264,10 @@ _PERSON_PATTERNS = [
 ]
 
 _CASHBACK_PATTERNS = ["кэшбэк", "кешбэк", "cashback", "бонус", "проценты на остаток", "процент на остаток"]
-_INCOME_PATTERNS = ["заработная плата", "зарплат", "аванс", "стипенди", "пенси", "возврат средств", "депозит"]
+_INCOME_PATTERNS = ["заработная плата", "зарплат", "аванс", "стипенди", "пенси", "депозит"]
+_PURCHASE_REFUND_RE = re.compile(
+    r"\b(?:возврат\s+(?:покупки|платежа|оплаты|товара|по\s+(?:покупке|оплате))|refund)\b"
+)
 _CASH_PATTERNS = ["выдача наличных", "снятие наличных", "atm", "банкомат"]
 
 _PHONE_RE = re.compile(r"\+?7?[\s(-]*(\d{3})[\s)-]*(\d{3})[\s-]*(\d{2})[\s-]*(\d{2})")
@@ -309,6 +314,8 @@ def detect_kind(description: str, amount) -> tuple[str, str | None]:
         return KIND_CASH, None
     if any(p in low for p in _CASHBACK_PATTERNS):
         return KIND_CASHBACK, None
+    if amount > 0 and _PURCHASE_REFUND_RE.search(low):
+        return KIND_REFUND, None
 
     if any(p in low for p in _SELF_PATTERNS):
         # Свои счета различаем по номеру договора, а «Кубышку» – по имени.
@@ -322,8 +329,10 @@ def detect_kind(description: str, amount) -> tuple[str, str | None]:
         if phone := normalize_phone(description):
             return KIND_PERSON, phone
         # Входящий СБП не содержит отправителя – сваливаем в общий пул.
-        return KIND_PERSON, "сбп-без-номера"
+        return KIND_PERSON, UNIDENTIFIED_SBP
 
+    if "возврат средств" in low and amount > 0:
+        return KIND_REFUND, None
     if any(p in low for p in _INCOME_PATTERNS) and amount > 0:
         return KIND_INCOME, None
 
@@ -343,7 +352,10 @@ def categorize(transaction: Transaction) -> Transaction:
         transaction.category = M.CASHBACK
         return transaction
     if kind == KIND_INCOME:
-        transaction.category = M.REFUND if "возврат" in transaction.description.lower() else M.INCOME
+        transaction.category = M.INCOME
+        return transaction
+    if kind == KIND_REFUND:
+        transaction.category = M.REFUND
         return transaction
     if kind == KIND_CASH:
         transaction.category = M.CASH

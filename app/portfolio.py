@@ -15,8 +15,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from .models import KIND_SELF, ParseReport, Transaction
 
@@ -30,6 +31,7 @@ class Statement:
 
     report: ParseReport
     transactions: list[Transaction]
+    upload_id: str = field(default_factory=lambda: uuid4().hex)
 
     @property
     def contract(self) -> str | None:
@@ -41,6 +43,24 @@ class Statement:
             return f"счёт по договору {self.report.contract}"
         return self.report.source or "выписка"
 
+    @property
+    def bounds(self) -> tuple[date, date]:
+        days = [tx.date.date() for tx in self.transactions]
+        start = self.report.period_start
+        end = self.report.period_end
+        return (start.date() if start else min(days), end.date() if end else max(days))
+
+    def overlaps(self, other: Statement) -> bool:
+        if self.contract and other.contract:
+            same_account = self.contract == other.contract
+        else:
+            same_account = bool(self.report.account and self.report.account == other.report.account)
+        if not same_account:
+            return False
+        start, end = self.bounds
+        other_start, other_end = other.bounds
+        return start <= other_end and other_start <= end
+
 
 @dataclass
 class Portfolio:
@@ -51,6 +71,7 @@ class Portfolio:
     internal_pairs: int = 0                 # сколько встречных проводок схлопнулось
     internal_volume: Decimal = Decimal(0)   # на какую сумму
     notes: list[str] = field(default_factory=list)
+    paired_transfers: list[tuple[Transaction, Transaction]] = field(default_factory=list)
 
     @property
     def contracts(self) -> set[str]:
@@ -134,6 +155,7 @@ def build(statements: list[Statement]) -> Portfolio:
         used.add(partner_index)
         portfolio.internal_pairs += 1
         portfolio.internal_volume += tx.abs_amount
+        portfolio.paired_transfers.append((tx, pending[partner_index]))
         # Обе половины – перекладывание внутри своих счетов. В расходах им
         # места нет: деньги не покинули пользователя.
 

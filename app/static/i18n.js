@@ -8,6 +8,54 @@
 const LANG_KEY = "recoin-lang";
 
 const DICT = {
+  "Очередь разбора занята. Повторите загрузку.": "The analysis queue is busy. Please try uploading again.",
+  "Суммарный размер файлов превышает 48 МБ.": "The combined file size exceeds 48 MB.",
+  "Можно загрузить до 4 файлов за раз.": "You can upload up to 4 files at a time.",
+  "Добавьте PDF-выписку.": "Add a PDF statement.",
+  "Пара": "Pair",
+  "Переводы СБП без указанного контрагента": "Instant payments without a named counterparty",
+  "Банк не указал контрагента. Эти переводы объединены, итог рассчитан по общему остатку.":
+    "The bank did not name the counterparties. These transfers are grouped and their combined balance is used.",
+  "Расхождение по списаниям": "Debit discrepancy",
+  "Расхождение по поступлениям": "Credit discrepancy",
+  "В выписке нет итогов для сверки": "The statement has no totals to check",
+  "Сверена часть итогов": "Some totals verified",
+  "Суммы совпали": "Totals match",
+  "Периоды выписок пересекаются": "Statement periods overlap",
+  "При замене ранее загруженные выписки будут удалены из текущего расчёта целиком.":
+    "Replacing these statements removes the previously uploaded statements from this calculation in full.",
+  "Оставить загруженные": "Keep uploaded statements",
+  "Использовать новую выписку": "Use the new statement",
+  "Покупки до возвратов": "Purchases before refunds",
+  "Возвраты покупок": "Purchase refunds",
+  "Возвраты уменьшают траты в периоде зачисления.": "Refunds reduce spending in the period when they were credited.",
+  "Списания по выпискам": "Statement debits",
+  "Банк насчитал расходов": "Bank-reported debits",
+  "Учтено в тратах": "Counted as spending",
+  "Исключено из трат": "Excluded from spending",
+  "Проверить расчёт": "Check the calculation",
+  "За этот период списаний нет.": "There are no debits in this period.",
+  "Списано": "Debited",
+  "Исключено": "Excluded",
+  "Вошло в итог": "Included in the total",
+  "Показать ещё операции": "Show more transactions",
+  "Операция без описания": "Transaction without a description",
+  "Покупки и другие списания": "Purchases and other debits",
+  "Суммы этих списаний полностью включены в итог.": "These debits are included in full.",
+  "Движение по накопительному счёту исключено из трат.": "Savings account transfers are excluded from spending.",
+  "В итог включено погашение долга за вычетом поступлений с кредитного счёта.":
+    "The total includes debt repayments minus withdrawals from the credit account.",
+  "Переводы по своему счёту исключены из трат.": "Transfers to and from your own account are excluded.",
+  "Переводы по счёту без указанного типа исключены из трат.": "Transfers for accounts without a specified type are excluded.",
+  "Группа исключена из расчёта.": "This group is excluded from the calculation.",
+  "В итог входит непокрытый остаток по этому получателю. Разница до одного рубля включительно считается нулём.":
+    "The total includes the outstanding amount for this recipient. A difference of one rouble or less counts as zero.",
+  "Переводы исключены до уточнения счёта или загрузки его выписки.":
+    "Transfers are excluded until the account is clarified or its statement is uploaded.",
+  "Переводы между загруженными счетами": "Transfers between accounts with uploaded statements",
+  "У каждого перевода есть списание и встречное зачисление. Обе операции исключены из трат.":
+    "Each transfer has a debit and a matching credit. Both transactions are excluded from spending.",
+
   /* ---------- витрина ---------- */
   "ReCoin – сколько вы потратили на самом деле": "ReCoin – how much you really spent",
   "Войти": "Sign in",
