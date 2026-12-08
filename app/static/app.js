@@ -331,6 +331,39 @@ function renderFiles(data) {
 
 /* ---------- счета ---------- */
 
+function accountExampleDetails(example) {
+  const direction = example.amount < 0 ? "Исходящий перевод" : "Входящий перевод";
+  const date = [example.date, example.time].filter(Boolean).join(" · ");
+  const source = example.card
+    ? `<p><span>Карта выписки</span> •••• ${escapeHTML(example.card)}</p>`
+    : example.source_account
+      ? `<p><span>Договор по выписке</span> •••• ${escapeHTML(example.source_account)}</p>`
+      : "";
+  return `
+    <div class="account-example-transfer">
+      <span>${direction}</span>
+      <strong class="num">${breakdownMoney(Math.abs(example.amount))}</strong>
+    </div>
+    <time class="num">${escapeHTML(date)}</time>
+    ${source}
+    ${example.description ? `<p>${escapeHTML(example.description)}</p>` : ""}`;
+}
+
+function accountExample(a) {
+  const examples = a.examples || [];
+  if (!examples.length) return "";
+  return `
+    <div class="account-example">
+      <div class="account-example-head">
+        <strong>Пример для сверки в банке</strong>
+        ${examples.length > 1
+          ? '<button class="account-example-next" type="button" data-next-example>Другой пример</button>'
+          : ""}
+      </div>
+      <div data-example-details aria-live="polite">${accountExampleDetails(examples[0])}</div>
+    </div>`;
+}
+
 function accountCard(a) {
   return `
     <div class="acc">
@@ -340,6 +373,7 @@ function accountCard(a) {
           пришло <em>${money(a.incoming)}</em> · ушло <em>${money(a.outgoing)}</em> ·
           ${a.netto < 0 ? "не вернулось" : "сверх ушедшего"} <em>${money(Math.abs(a.netto))}</em>
         </div>
+        ${accountExample(a)}
       </div>
       <select data-key="${escapeHTML(a.key)}" class="acc-type">
         <option value="unknown"${a.type === "unknown" ? " selected" : ""}>Выберите назначение</option>
@@ -356,12 +390,14 @@ function pendingCard(p) {
   const picked = state.accountOwner[p.key];
   const btn = (value, label) =>
     `<button class="choice-btn${picked === value ? " picked" : ""}"
+       type="button" aria-pressed="${picked === value}"
        data-key="${escapeHTML(p.key)}" data-choice="${value}">${label}</button>`;
   return `
     <div class="acc">
       <div class="who">
         <b>${escapeHTML(p.title)}</b>
         <div class="flow">пришло <em>${money(p.incoming)}</em> · ушло <em>${money(p.outgoing)}</em></div>
+        ${accountExample(p)}
       </div>
       <div class="choice-buttons">
         ${btn("self", "Мой второй счёт")}
@@ -376,9 +412,25 @@ function awaitingCard(a) {
       <div class="who">
         <b>${escapeHTML(a.title)}</b>
         <div class="flow">пришло <em>${money(a.incoming)}</em> · ушло <em>${money(a.outgoing)}</em> – ждём выписку по этому счёту</div>
+        ${accountExample(a)}
       </div>
       <button class="btn ghost" data-goto-upload>Загрузить выписку</button>
     </div>`;
+}
+
+function renderAccountList(id, accounts, renderCard) {
+  const list = $(id);
+  list.innerHTML = accounts.map(renderCard).join("");
+  Array.from(list.children).forEach((card, index) => {
+    const next = card.querySelector("[data-next-example]");
+    if (!next) return;
+    const examples = accounts[index].examples;
+    let selected = 0;
+    next.onclick = () => {
+      selected = (selected + 1) % examples.length;
+      card.querySelector("[data-example-details]").innerHTML = accountExampleDetails(examples[selected]);
+    };
+  });
 }
 
 function renderAccounts(data) {
@@ -387,13 +439,13 @@ function renderAccounts(data) {
   const awaiting = data.awaiting_statements || [];
 
   $("accounts-title").hidden = !accounts.length;
-  $("accounts-list").innerHTML = accounts.map(accountCard).join("");
+  renderAccountList("accounts-list", accounts, accountCard);
 
   $("pending-title").hidden = !pending.length;
   $("pending-hint").hidden = !pending.length;
-  $("pending-list").innerHTML = pending.map(pendingCard).join("");
+  renderAccountList("pending-list", pending, pendingCard);
 
-  $("awaiting-list").innerHTML = awaiting.map(awaitingCard).join("");
+  renderAccountList("awaiting-list", awaiting, awaitingCard);
   $("awaiting-list").querySelectorAll("[data-goto-upload]").forEach((btn) => {
     btn.onclick = () => go(0);
   });
@@ -401,7 +453,10 @@ function renderAccounts(data) {
   $("pending-list").querySelectorAll(".choice-btn").forEach((btn) => {
     btn.onclick = () => {
       state.accountOwner[btn.dataset.key] = btn.dataset.choice;
-      renderAccounts(data);
+      btn.parentElement.querySelectorAll(".choice-btn").forEach((option) => {
+        option.classList.toggle("picked", option === btn);
+        option.setAttribute("aria-pressed", String(option === btn));
+      });
     };
   });
 
@@ -1297,6 +1352,9 @@ function rememberDash(d) {
   entry.spent = d.totals.net_expense;
   entry.operations = d.totals.operations;
   entry.dash = { ...d };
+  for (const key of ["accounts", "pending_accounts", "awaiting_statements"]) {
+    if (d[key]) entry.dash[key] = d[key].map(({ examples, ...row }) => row);
+  }
   if (d.spending_breakdown) {
     const { debited, counted } = d.spending_breakdown;
     entry.dash.spending_breakdown = { debited, counted };

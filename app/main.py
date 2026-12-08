@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import random
 import re
 import time
 from threading import BoundedSemaphore
@@ -109,6 +110,32 @@ def _kopecks(value: Decimal) -> int:
     return int(round(value * 100))
 
 
+def _mask_account_numbers(text: str) -> str:
+    return re.sub(
+        r"(?<!\w)\+?\d(?:[\s()-]*\d){5,}(?!\w)",
+        lambda match: "•••• " + re.sub(r"\D", "", match[0])[-4:],
+        text,
+    )
+
+
+def _account_examples(transactions: list[Transaction]) -> list[dict[str, Any]]:
+    distinct = {
+        (tx.date, tx.amount, tx.description, tx.card, tx.source_contract): tx
+        for tx in transactions if tx.amount
+    }
+    examples = []
+    for tx in random.sample(list(distinct.values()), min(3, len(distinct))):
+        examples.append({
+            "date": tx.date.strftime("%d.%m.%Y"),
+            "time": tx.date.strftime("%H:%M") if tx.date.hour or tx.date.minute else None,
+            "amount": _kopecks(tx.amount),
+            "description": _mask_account_numbers(tx.description),
+            "card": tx.card[-4:] if tx.card else None,
+            "source_account": tx.source_contract[-4:] if tx.source_contract else None,
+        })
+    return examples
+
+
 def _asset_version() -> str:
     """Метка для адресов стилей и скриптов.
 
@@ -164,6 +191,7 @@ def _build_state(session: Session) -> dict[str, Any]:
             "outgoing": _money(party.outgoing),
             "netto": _money(party.netto),
             "count": party.count,
+            "examples": _account_examples(party.transactions),
         }
         if with_type:
             row["type"] = party.account_type
@@ -568,31 +596,24 @@ def set_accounts(body: dict, recoin_auth: str | None = Cookie(default=None)):
 
 
 def _spending_breakdown(folio: portfolio.Portfolio, result: netting.NettingResult) -> dict[str, Any]:
-    def mask_numbers(text: str) -> str:
-        return re.sub(
-            r"(?<!\w)\+?\d(?:[\s()-]*\d){5,}(?!\w)",
-            lambda match: "•••• " + re.sub(r"\D", "", match[0])[-4:],
-            text,
-        )
-
     sources = {}
     for statement in folio.statements:
         source = statement.report.source
         label = f"{source} · {statement.label}" if source and statement.contract else statement.label
-        sources.update((id(tx), mask_numbers(label)) for tx in statement.transactions)
+        sources.update((id(tx), _mask_account_numbers(label)) for tx in statement.transactions)
 
     def group(kind: str, title: str, reason: str, counted: Decimal, transactions: list[Transaction]) -> dict:
         debits = sum((tx.abs_amount for tx in transactions if tx.is_expense), Decimal(0))
         return {
             "kind": kind,
-            "title": mask_numbers(title),
+            "title": _mask_account_numbers(title),
             "reason": reason,
             "debited": _kopecks(debits),
             "counted": _kopecks(counted),
             "operations": [
                 {
                     "date": tx.date.strftime("%d.%m.%Y"),
-                    "description": mask_numbers(tx.description),
+                    "description": _mask_account_numbers(tx.description),
                     "source": sources[id(tx)],
                     "amount": _kopecks(tx.amount),
                 }

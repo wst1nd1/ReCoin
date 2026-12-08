@@ -8,6 +8,12 @@
 const LANG_KEY = "recoin-lang";
 
 const DICT = {
+  "Пример для сверки в банке": "Example to check in your bank app",
+  "Другой пример": "Another example",
+  "Исходящий перевод": "Outgoing transfer",
+  "Входящий перевод": "Incoming transfer",
+  "Карта выписки": "Statement card",
+  "Договор по выписке": "Statement agreement",
   "Средний рейтинг разборов": "Average review score",
   "Пока нет оценок": "No scores yet",
   "Период": "Period",
