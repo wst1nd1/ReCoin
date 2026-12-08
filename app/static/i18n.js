@@ -10,8 +10,8 @@ const LANG_KEY = "recoin-lang";
 const DICT = {
   "Средний рейтинг разборов": "Average review score",
   "Пока нет оценок": "No scores yet",
-  "Период выписки": "Statement period",
-  "Дата разбора": "Review date",
+  "Период": "Period",
+  "Дата": "Date",
   "Рейтинг": "Score",
   "Нет оценки": "No score",
   "Не удалось сохранить изменения в истории. Проверьте, доступно ли хранилище браузера.":

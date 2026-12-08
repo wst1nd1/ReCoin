@@ -1362,12 +1362,12 @@ function historyCard(entry, index) {
             style="--c-main:${main};--c-light:${light};--c-band:${band}">
       <span class="hist-chip" aria-hidden="true"></span>
       <span class="hist-period">
-        <small>Период выписки</small>
+        <small>Период</small>
         <b>${escapeHTML(historyCardPeriod(entry))}</b>
       </span>
       <span class="hist-card-foot">
         <span class="hist-date">
-          <small>Дата разбора</small>
+          <small>Дата</small>
           <span><b class="num">${escapeHTML(date)}</b>${time ? ` <span class="hist-time num">${time}</span>` : ""}</span>
         </span>
         <span class="hist-score">
