@@ -474,8 +474,12 @@ async function saveAccounts() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ account_types, account_owner: state.accountOwner }),
   });
-  if (res.status === 401) { location.href = "/"; return state.data; }
-  state.data = await res.json();
+  if (res.status === 401) { location.href = "/"; return null; }
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.totals) {
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Не удалось открыть разбор. Попробуйте ещё раз.");
+  }
+  state.data = body;
   return state.data;
 }
 
@@ -1172,16 +1176,23 @@ $("back-accounts").onclick = () => go(1);
 $("back-dash").onclick = () => go(2);
 
 $("go-dash").onclick = async () => {
-  $("go-dash").disabled = true;
-  $("go-dash").textContent = "Считаю…";
+  const button = $("go-dash");
+  const error = $("accounts-error");
+  button.disabled = true;
+  button.textContent = "Считаю…";
+  error.hidden = true;
   try {
     const data = await saveAccounts();
+    if (!data) return;
     renderDash(data);
-    rememberDash(data);
     go(2);
+    rememberDash(data);
+  } catch (err) {
+    error.textContent = err.message || "Не удалось открыть разбор. Попробуйте ещё раз.";
+    error.hidden = false;
   } finally {
-    $("go-dash").disabled = false;
-    $("go-dash").textContent = "Показать разбор";
+    button.disabled = false;
+    button.textContent = "Показать разбор";
   }
 };
 

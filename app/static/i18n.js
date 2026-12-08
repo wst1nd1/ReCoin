@@ -8,6 +8,9 @@
 const LANG_KEY = "recoin-lang";
 
 const DICT = {
+  "Не удалось открыть разбор. Попробуйте ещё раз.": "Could not open the review. Please try again.",
+  "Сессия разбора завершилась. Загрузите выписку ещё раз.": "The analysis session ended. Please upload the statement again.",
+  "Разбор ещё обрабатывается. Повторите попытку.": "The statement is still being processed. Please try again.",
   "Пример для сверки в банке": "Example to check in your bank app",
   "Другой пример": "Another example",
   "Исходящий перевод": "Outgoing transfer",

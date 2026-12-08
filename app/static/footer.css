@@ -14,15 +14,6 @@
   font-size: 14px;
 }
 
-/* Мягкое свечение из верхней части подвала. */
-.footer-glow {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background: radial-gradient(125% 125% at 50% 8%, var(--footer-glow-0) 48%, var(--footer-glow-1) 100%);
-}
-
 .footer-inner {
   position: relative;
   z-index: 2;
@@ -77,33 +68,30 @@
 }
 .footer-bottom .footer-copy { font-variant-numeric: tabular-nums; }
 
-/* Знак на фоне: он крупнее подвала, поэтому виден только частью.
-   Нижний слой приглушённый, верхний золотой и проявляется в круге,
-   который следует за курсором. */
+/* Контур логотипа ограничивает оба слоя. Круг под курсором
+   применяется только к золотому слою внутри этого контура. */
 .footer-word {
   position: absolute;
   left: 50%;
-  /* Знак вписан в высоту подвала целиком. */
   top: 6px;
   bottom: 6px;
   transform: translateX(-50%);
   width: min(680px, 104%);
   z-index: 1;
   pointer-events: none;
+  display: none;
+  -webkit-mask: var(--footer-word-img) center / contain no-repeat;
+  mask: var(--footer-word-img) center / contain no-repeat;
+}
+
+@supports (mask-image: url("")) or (-webkit-mask-image: url("")) {
+  .footer-word { display: block; }
 }
 
 .footer-word span {
   position: absolute;
   inset: 0;
   display: block;
-  -webkit-mask-image: var(--footer-word-img);
-  mask-image: var(--footer-word-img);
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-  -webkit-mask-size: contain;
-  mask-size: contain;
 }
 
 .footer-word .word-base {
@@ -116,24 +104,13 @@
                               var(--gold-light) 70%, var(--accent-text) 100%);
   opacity: 0;
   transition: opacity 0.3s;
-
-  /* Вторая маска – круг под курсором. Пересечение с рисунком знака
-     оставляет золотым только участок рядом с указателем. */
-  -webkit-mask-image: var(--footer-word-img),
-    radial-gradient(circle 150px at var(--mx, 50%) var(--my, 50%), #000 25%, transparent 100%);
-  mask-image: var(--footer-word-img),
-    radial-gradient(circle 150px at var(--mx, 50%) var(--my, 50%), #000 25%, transparent 100%);
-  -webkit-mask-repeat: no-repeat, no-repeat;
-  mask-repeat: no-repeat, no-repeat;
-  -webkit-mask-position: center, center;
-  mask-position: center, center;
-  -webkit-mask-size: contain, 100% 100%;
-  mask-size: contain, 100% 100%;
-  -webkit-mask-composite: source-in;
-  mask-composite: intersect;
+  -webkit-mask-image: radial-gradient(circle 150px at var(--mx, 50%) var(--my, 50%), #000 25%, transparent 100%);
+  mask-image: radial-gradient(circle 150px at var(--mx, 50%) var(--my, 50%), #000 25%, transparent 100%);
 }
 
-.site-footer:hover .word-glow { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .site-footer:hover .word-glow { opacity: 1; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .footer-word .word-glow { transition: none; }

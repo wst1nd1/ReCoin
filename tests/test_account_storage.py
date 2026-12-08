@@ -1,5 +1,7 @@
 import os
 import time
+from datetime import datetime
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -7,7 +9,9 @@ from fastapi.testclient import TestClient
 
 from app import auth
 from app.backup_accounts import backup
+from app.models import ParseReport, Transaction
 from app.migrate_accounts import migrate
+from app.session_storage import SharedSessions
 
 
 @pytest.fixture
@@ -100,6 +104,35 @@ def test_analysis_history_syncs_across_sessions_and_does_not_restore_deleted_ent
         assert second.delete("/api/history").status_code == 200
         assert first.put("/api/history?imported=true", json=completed).json()["entry"] is None
         assert first.get("/api/history").json()["entries"] == []
+
+
+def test_statement_remains_available_when_a_different_worker_handles_the_review(local_db, monkeypatch):
+    from app import main
+
+    session_directory = local_db.parent / "shared-analysis"
+    first_worker = SharedSessions(session_directory, main.SESSION_TTL_SECONDS, main.MAX_SESSIONS)
+    second_worker = SharedSessions(session_directory, main.SESSION_TTL_SECONDS, main.MAX_SESSIONS)
+    user = auth.register("workers@example.org", "ExamplePass!1", "Тест")
+    monkeypatch.setattr(main, "parse_statement", lambda _: (
+        [Transaction(datetime(2026, 12, 7), Decimal("-123.45"), "Magnit")],
+        ParseReport(parsed=1),
+    ))
+    with TestClient(main.app) as client, TestClient(main.app) as other_login:
+        client.cookies.set("recoin_auth", auth.start_session(user.id))
+        other_login.cookies.set("recoin_auth", auth.start_session(user.id))
+        monkeypatch.setattr(main, "_shared_sessions", first_worker)
+        upload = client.post("/api/upload", files={"files": ("test.pdf", b"%PDF-test", "application/pdf")})
+        assert upload.status_code == 200
+        monkeypatch.setattr(main, "_shared_sessions", second_worker)
+        accounts = client.post("/api/accounts", json={})
+        assert accounts.status_code == 200
+        assert accounts.json()["spending_breakdown"]["counted"] == 12345
+        assert other_login.post("/api/accounts", json={}).status_code == 400
+        assert client.post("/api/questions").status_code == 200
+        monkeypatch.setattr(main, "_shared_sessions", first_worker)
+        assert client.post("/api/report", json={"answers": {}}).status_code == 200
+        assert client.post("/api/reset").status_code == 200
+        assert client.post("/api/accounts", json={}).status_code == 400
 
 
 def test_postgres_import_preserves_accounts(local_db, monkeypatch):

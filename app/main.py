@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import random
 import re
 import time
@@ -11,10 +12,10 @@ from datetime import datetime
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Iterator
 
 import anyio
-from fastapi import BackgroundTasks, Cookie, FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -28,6 +29,7 @@ from .categorizer import categorize_all, clean_merchant
 from .config import data_dir, get_settings
 from .models import KIND_PERSON, UNIDENTIFIED_SBP, Transaction
 from .parser import parse_statement
+from .session_storage import SessionInUse, SharedSessions
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +76,12 @@ class Session:
 # Разобранные выписки живут в памяти процесса и привязаны к пользователю:
 # на диск финансовые данные не пишутся вообще.
 _sessions: dict[int, Session] = {}
+_shared_sessions: SharedSessions | None = None
+if session_directory := os.getenv("RECOIN_SESSION_DIR"):
+    directory = Path(session_directory).resolve()
+    if directory.parent != Path("/dev/shm"):
+        raise RuntimeError("Рабочие сеансы должны храниться в отдельном каталоге /dev/shm.")
+    _shared_sessions = SharedSessions(directory, SESSION_TTL_SECONDS, MAX_SESSIONS)
 
 
 def _cleanup() -> None:
@@ -100,6 +108,26 @@ def _get_session(user: auth.User) -> Session:
         session = Session()
         _sessions[user.id] = session
     return session
+
+
+def _analysis_session(recoin_auth: str | None = Cookie(default=None)) -> Iterator[Session]:
+    user = _require_user(recoin_auth)
+    if _shared_sessions is None:
+        yield _get_session(user)
+        return
+    try:
+        with _shared_sessions.open(recoin_auth, Session) as session:
+            yield session
+    except SessionInUse as exc:
+        raise HTTPException(status_code=409, detail="Разбор ещё обрабатывается. Повторите попытку.") from exc
+
+
+AnalysisSession = Annotated[Session, Depends(_analysis_session, scope="function")]
+
+
+def _require_statements(session: Session) -> None:
+    if not session.statements:
+        raise HTTPException(status_code=400, detail="Сессия разбора завершилась. Загрузите выписку ещё раз.")
 
 
 def _money(value: Decimal | int | float) -> int:
@@ -442,10 +470,9 @@ async def status(recoin_auth: str | None = Cookie(default=None)):
 @app.post("/api/upload")
 async def upload(
     request: Request,
-    recoin_auth: str | None = Cookie(default=None),
+    session: AnalysisSession,
 ):
     """Загрузка одной или нескольких выписок."""
-    session = _get_session(_require_user(recoin_auth))
     content_length = request.headers.get("content-length", "0")
     if content_length.isascii() and content_length.isdecimal():
         if len(content_length) > 12 or int(content_length) > MAX_UPLOAD_REQUEST_BYTES:
@@ -572,12 +599,10 @@ async def _upload_statements(files: list[MultipartFile], replace: set[str], sess
 
 
 @app.post("/api/accounts")
-def set_accounts(body: dict, recoin_auth: str | None = Cookie(default=None)):
+def set_accounts(body: dict, session: AnalysisSession):
     """Пользователь уточняет назначение своих счетов: тип известного счёта
     (вклад/кредит/другое) или ответ на вопрос "чей это счёт" для неопознанного."""
-    session = _get_session(_require_user(recoin_auth))
-    if not session.statements:
-        raise HTTPException(status_code=400, detail="Сначала загрузите выписку")
+    _require_statements(session)
 
     types = body.get("account_types") or {}
     merges = body.get("merge_groups") or {}
@@ -712,12 +737,10 @@ def _spending_breakdown(folio: portfolio.Portfolio, result: netting.NettingResul
 
 
 @app.post("/api/questions")
-def questions(recoin_auth: str | None = Cookie(default=None),
+def questions(session: AnalysisSession,
                     recoin_lang: str | None = Cookie(default=None)):
     """Вопросы под конкретные цифры пользователя."""
-    session = _get_session(_require_user(recoin_auth))
-    if not session.statements:
-        raise HTTPException(status_code=400, detail="Сначала загрузите выписку")
+    _require_statements(session)
 
     state = _build_state(session)
     report: analytics.Analysis = state["analysis"]
@@ -733,12 +756,10 @@ def questions(recoin_auth: str | None = Cookie(default=None),
 
 
 @app.post("/api/report")
-def build_report(body: dict, recoin_auth: str | None = Cookie(default=None),
+def build_report(body: dict, session: AnalysisSession,
                        recoin_lang: str | None = Cookie(default=None)):
     """Итоговый разбор с учётом ответов пользователя."""
-    session = _get_session(_require_user(recoin_auth))
-    if not session.statements:
-        raise HTTPException(status_code=400, detail="Сначала загрузите выписку")
+    _require_statements(session)
 
     answers = body.get("answers") or {}
     session.answers = {str(k): str(v)[:500] for k, v in answers.items()}
@@ -886,8 +907,14 @@ async def feedback(
 
 
 @app.post("/api/reset")
-async def reset(recoin_auth: str | None = Cookie(default=None)):
+def reset(recoin_auth: str | None = Cookie(default=None)):
     """Забыть загруженные выписки, не выходя из аккаунта."""
     user = _require_user(recoin_auth)
-    _sessions.pop(user.id, None)
+    if _shared_sessions is None:
+        _sessions.pop(user.id, None)
+    else:
+        try:
+            _shared_sessions.clear(recoin_auth)
+        except SessionInUse as exc:
+            raise HTTPException(status_code=409, detail="Разбор ещё обрабатывается. Повторите попытку.") from exc
     return {"ok": True}
