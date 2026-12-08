@@ -328,8 +328,10 @@ form.addEventListener("submit", async (e) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(collect()),
     });
-    const body = await res.json();
-    if (!res.ok) throw new Error(body.detail || "Не получилось. Попробуйте ещё раз.");
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body) {
+      throw new Error(typeof body?.detail === "string" ? body.detail : "Не получилось. Попробуйте ещё раз.");
+    }
 
     if (mode === "resetRequest") {
       resetEmail = form.email.value.trim();

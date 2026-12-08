@@ -249,12 +249,13 @@ def register(email: str, password: str, name: str = "") -> User:
     validate_password(password)
 
     with _connect() as conn:
-        row = _execute(conn, """
+        inserted = _execute(conn, """
             INSERT INTO users (email, name, password_hash, created_at) VALUES (?, ?, ?, ?)
-            ON CONFLICT (email) DO NOTHING RETURNING *
-        """, (email, (name or "").strip(), _hash_password(password), time.time())).fetchone()
-        if row is None:
+            ON CONFLICT (email) DO NOTHING
+        """, (email, (name or "").strip(), _hash_password(password), time.time()))
+        if inserted.rowcount == 0:
             raise AuthError("Такая почта уже зарегистрирована. Войдите вместо регистрации.")
+        row = _execute(conn, "SELECT * FROM users WHERE email = ?", (email,)).fetchone()
     return _row_to_user(row)
 
 

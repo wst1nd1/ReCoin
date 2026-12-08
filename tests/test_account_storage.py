@@ -25,6 +25,13 @@ def test_sqlite_account_survives_initialization(local_db):
     assert auth.authenticate(original.email, "ExamplePass!1") == original
 
 
+def test_register_preserves_existing_account_on_duplicate(local_db):
+    original = auth.register("duplicate@example.org", "ExamplePass!1", "Тест")
+    with pytest.raises(auth.AuthError, match="уже зарегистрирована"):
+        auth.register(original.email, "OtherPass!2", "Другое имя")
+    assert auth.authenticate(original.email, "ExamplePass!1") == original
+
+
 def test_sqlite_backup_can_restore_login(local_db, monkeypatch):
     original = auth.register("backup@example.org", "ExamplePass!1", "Тест")
     token = auth.start_session(original.id)
