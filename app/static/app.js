@@ -68,6 +68,8 @@ const state = {
   answers: {},
   qIndex: 0,
   accountOwner: {},
+  historyId: null,
+  historySaveFailed: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -268,6 +270,7 @@ async function upload(files, replacement = null) {
     if (res.status === 401) { location.href = "/"; return; }
     if (!res.ok) throw new Error(body.detail || "Не удалось разобрать файл");
 
+    if (body.accepted > 0) state.historyId = null;
     state.data = body;
     renderFiles(body);
     renderAccounts(body);
@@ -1021,6 +1024,7 @@ function next() {
 }
 
 async function submitAnswers() {
+  const historyId = state.historyId;
   go(4);
   $("report").innerHTML = `<div class="card"><div class="loading"><span class="spinner"></span>Подвожу итог…</div></div>`;
   const res = await fetch("/api/report", {
@@ -1030,8 +1034,16 @@ async function submitAnswers() {
   });
   if (res.status === 401) { location.href = "/"; return; }
   const built = await res.json();
+  if (!res.ok) {
+    if (state.historyId === historyId) {
+      $("report").innerHTML = `<div class="err">${escapeHTML(built.detail || "Не удалось собрать разбор.")}</div>`;
+    }
+    return;
+  }
+  const current = state.historyId === historyId;
+  rememberReport(built, historyId);
+  if (!current) return;
   renderReport(built);
-  rememberReport(built);
 }
 
 /* ---------- отчёт ---------- */
@@ -1199,9 +1211,8 @@ loadProfile();
 
 /* ---------- история разборов ---------- */
 
-// Разборы хранятся только в браузере: на сервере финансовые данные
-// на диск не пишутся, поэтому история живёт в хранилище страницы.
-const HISTORY_LIMIT = 12;
+// История хранится в браузере. У каждой карточки свой ключ, поэтому
+// сохранение в одной вкладке не переписывает другие карточки.
 
 // Лицевая сторона карточки: основной цвет, светлый край и полоса.
 const HISTORY_SKINS = [
@@ -1213,40 +1224,51 @@ const HISTORY_SKINS = [
   ["#6f6a4a", "#b3ab84", "#3a3826"],
 ];
 
-function historyKey() {
-  const email = ($("profile-email").textContent || "").trim().toLowerCase();
-  return `recoin-history:${email}`;
+function historyEmail() {
+  return ($("profile-email").textContent || "").trim().toLowerCase();
+}
+
+function legacyHistoryKey() {
+  return `recoin-history:${historyEmail()}`;
+}
+
+function historyPrefix() {
+  return `recoin-history-entry:${encodeURIComponent(historyEmail())}:`;
+}
+
+function historyEntryKeys() {
+  const prefix = historyPrefix();
+  return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+    .filter((key) => key?.startsWith(prefix));
+}
+
+function parseHistoryValue(key) {
+  try { return JSON.parse(localStorage.getItem(key)); }
+  catch { return null; }
 }
 
 function readHistory() {
   try {
-    const raw = localStorage.getItem(historyKey());
-    const list = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list) ? list : [];
-  } catch (err) {
+    const legacy = parseHistoryValue(legacyHistoryKey());
+    const entries = new Map();
+    for (const entry of [...(Array.isArray(legacy) ? legacy : []), ...historyEntryKeys().map(parseHistoryValue)]) {
+      if (entry?.id && entry.dash) entries.set(entry.id, entry);
+    }
+    return [...entries.values()].sort((a, b) => b.created - a.created);
+  } catch {
     return [];
   }
 }
 
-function writeHistory(list) {
-  let rows = list.slice(0, HISTORY_LIMIT);
-  // Хранилище браузера не резиновое: если места не хватает, самые старые
-  // записи уходят, пока новая не поместится.
-  while (rows.length) {
-    try {
-      localStorage.setItem(historyKey(), JSON.stringify(rows));
-      return;
-    } catch (err) {
-      rows = rows.slice(0, rows.length - 1);
-    }
+function writeHistoryEntry(entry) {
+  try {
+    localStorage.setItem(historyPrefix() + entry.id, JSON.stringify(entry));
+    state.historySaveFailed = false;
+    return true;
+  } catch {
+    state.historySaveFailed = true;
+    return false;
   }
-  try { localStorage.removeItem(historyKey()); } catch (err) { /* хранилище закрыто настройками */ }
-}
-
-// Ключ выписки: тот же набор файлов за тот же период обновляет запись,
-// а не добавляет рядом ещё одну.
-function historySignature(d) {
-  return (d.statements || []).map((s) => `${s.contract || s.source}|${s.period}`).join(";");
 }
 
 function periodLabel(d) {
@@ -1257,16 +1279,21 @@ function periodLabel(d) {
     : `${months[0].label} – ${months[months.length - 1].label}`;
 }
 
+function newHistoryEntry() {
+  const now = new Date();
+  return {
+    id: crypto.randomUUID(),
+    created: now.getTime(),
+    when: now.toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "medium" }),
+    report: null,
+  };
+}
+
 function rememberDash(d) {
   if (!d) return;
-  const signature = historySignature(d);
-  const list = readHistory();
-  const found = list.find((e) => e.signature === signature);
-  const entry = found || { id: `h${Date.now()}`, signature, report: null };
-
+  const current = parseHistoryValue(historyPrefix() + state.historyId);
+  const entry = current && !current.report ? current : newHistoryEntry();
   entry.period = periodLabel(d);
-  entry.when = new Date().toLocaleDateString("ru-RU");
-  entry.created = Date.now();
   entry.spent = d.totals.net_expense;
   entry.operations = d.totals.operations;
   entry.dash = { ...d };
@@ -1275,18 +1302,16 @@ function rememberDash(d) {
     entry.dash.spending_breakdown = { debited, counted };
   }
 
-  writeHistory([entry, ...list.filter((e) => e.id !== entry.id)]);
-  state.historyId = entry.id;
+  state.historyId = writeHistoryEntry(entry) ? entry.id : null;
   renderHistory();
 }
 
-function rememberReport(report) {
-  const list = readHistory();
-  const entry = list.find((e) => e.id === state.historyId) || list[0];
-  if (!entry) return;
-  entry.report = report;
-  entry.when = new Date().toLocaleDateString("ru-RU");
-  writeHistory(list);
+function rememberReport(report, id) {
+  if (!id) return;
+  const current = parseHistoryValue(historyPrefix() + id);
+  if (!current) return;
+  const entry = current.report ? { ...current, ...newHistoryEntry(), report } : { ...current, report };
+  if (writeHistoryEntry(entry) && state.historyId === id) state.historyId = entry.id;
   renderHistory();
 }
 
@@ -1324,6 +1349,7 @@ function renderHistory() {
   if (!deck) return;
   const list = readHistory();
 
+  $("history-error").hidden = !state.historySaveFailed;
   $("history-empty").hidden = list.length > 0;
   $("history-clear").hidden = list.length === 0;
   deck.innerHTML = list.map(historyCard).join("");
@@ -1440,7 +1466,13 @@ $("history-open").onclick = () => {
 };
 
 $("history-clear").onclick = () => {
-  try { localStorage.removeItem(historyKey()); } catch (err) { /* хранилище закрыто настройками */ }
+  try {
+    for (const key of [legacyHistoryKey(), ...historyEntryKeys()]) localStorage.removeItem(key);
+    state.historyId = null;
+    state.historySaveFailed = false;
+  } catch {
+    state.historySaveFailed = true;
+  }
   renderHistory();
 };
 

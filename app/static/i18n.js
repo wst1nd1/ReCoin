@@ -8,6 +8,9 @@
 const LANG_KEY = "recoin-lang";
 
 const DICT = {
+  "Не удалось сохранить изменения в истории. Проверьте, доступно ли хранилище браузера.":
+    "History changes could not be saved. Check whether browser storage is available.",
+  "Не удалось собрать разбор.": "Could not generate the report.",
   "Получатель": "Recipient",
   "Зачислено": "Credited",
   "Учтено в расчёте": "Included in the calculation",
