@@ -83,7 +83,8 @@ function mountSwarm(layer) {
       previousTime = 0;
       return;
     }
-    if (!reducedMotion.matches && previousTime) time += Math.min(now - previousTime, 40) * 0.00012;
+    const moving = !reducedMotion.matches && !layer.hasAttribute("data-paused");
+    if (moving && previousTime) time += Math.min(now - previousTime, 40) * 0.00012;
     previousTime = now;
 
     const { width, height, top, viewHeight, ratio, centerY } = bounds;
@@ -131,7 +132,7 @@ function mountSwarm(layer) {
     });
     ctx.fillStyle = palette.dots;
     ctx.fill(dots);
-    if (!reducedMotion.matches) schedule();
+    if (moving) schedule();
   }
 
   updatePalette();
@@ -140,6 +141,17 @@ function mountSwarm(layer) {
   new MutationObserver(updatePalette).observe(document.documentElement, {
     attributes: true, attributeFilter: ["data-theme"],
   });
+  if (fixed) {
+    new MutationObserver(() => {
+      previousTime = 0;
+      if (layer.hasAttribute("data-paused")) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      } else {
+        schedule();
+      }
+    }).observe(layer, { attributes: true, attributeFilter: ["data-paused"] });
+  }
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     previousTime = 0;

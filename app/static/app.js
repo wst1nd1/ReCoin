@@ -256,6 +256,8 @@ async function upload(files, replacement = null) {
   for (const statement of replacement?.previous || []) form.append("replace", statement.id);
 
   drop.classList.add("busy");
+  fileInput.disabled = true;
+  $("swarm-root").setAttribute("data-paused", "");
   $("drop-title").textContent = "Читаю выписку…";
   $("drop-sub").textContent = files.length > 1 ? `${files.length} файла` : files[0].name;
   $("upload-error").innerHTML = "";
@@ -281,6 +283,8 @@ async function upload(files, replacement = null) {
     $("drop-sub").textContent = "или нажмите, чтобы выбрать файл";
   } finally {
     drop.classList.remove("busy");
+    $("swarm-root").removeAttribute("data-paused");
+    fileInput.disabled = false;
     fileInput.value = "";
   }
 }

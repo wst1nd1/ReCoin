@@ -252,10 +252,32 @@ html, body {
   transition: border-color 0.2s, background 0.2s, transform 0.2s;
 }
 .drop:hover, .drop.hot { border-color: var(--accent); background: var(--hover-warm); transform: translateY(-2px); }
-.drop .coin { width: 56px; height: auto; margin-bottom: 16px; transition: transform 0.3s; }
-.drop:hover .coin { transform: scale(1.05); }
-.drop.busy .coin { animation: flip 1.15s cubic-bezier(0.45, 0.05, 0.35, 1) infinite; }
-@keyframes flip { to { transform: rotateY(360deg); } }
+.drop .upload-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 16px;
+}
+.drop .coin { display: block; width: 100%; height: auto; }
+.drop.busy { cursor: progress; transform: none; }
+.drop.busy .upload-mark::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .drop .coin { transition: transform 0.3s; }
+  .drop:not(.busy):hover .coin { transform: scale(1.05); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop.busy .upload-mark::after { animation: none; }
+}
 .drop h2 { margin: 0 0 5px; font-size: 18px; font-weight: 600; }
 .drop p { margin: 0; color: var(--dim); font-size: 14px; }
 .drop input { display: none; }
