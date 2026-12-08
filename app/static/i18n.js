@@ -20,8 +20,10 @@ const DICT = {
   "Дата": "Date",
   "Рейтинг": "Score",
   "Нет оценки": "No score",
-  "Не удалось сохранить изменения в истории. Проверьте, доступно ли хранилище браузера.":
-    "History changes could not be saved. Check whether browser storage is available.",
+  "Не удалось синхронизировать историю. Она обновится при следующем открытии раздела.":
+    "History could not sync. It will update the next time you open this section.",
+  "В истории аккаунта сохраняются сводки и оценки. Файлы выписок и полный список операций не сохраняются.":
+    "Summaries and scores are saved in your account history. Statement files and complete transaction lists are not saved.",
   "Не удалось собрать разбор.": "Could not generate the report.",
   "Получатель": "Recipient",
   "Зачислено": "Credited",
@@ -192,8 +194,8 @@ const DICT = {
   "Пока пусто. Карточка появится, когда вы посмотрите траты по загруженной выписке.":
     "Nothing here yet. A card appears once you open the spending for an uploaded statement.",
   "Очистить историю": "Clear history",
-  "История хранится в этом браузере и на сервер не отправляется.":
-    "History is kept in this browser and is never sent to the server.",
+  "История привязана к аккаунту и доступна на других устройствах.":
+    "History is linked to your account and is available on other devices.",
   "Разбор не собран": "The review was not completed",
   "По этой выписке вопросы остались без ответов, поэтому итог не сохранился. Загрузите выписку заново и пройдите разбор до конца.":
     "The questions for this statement were left unanswered, so no result was saved. Upload the statement again and finish the review.",

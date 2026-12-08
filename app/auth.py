@@ -8,6 +8,7 @@ pbkdf2-хеша с индивидуальной солью; исходный п�
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -113,6 +114,17 @@ def _init_schema(conn):
             created_at {timestamp} NOT NULL, expires_at {timestamp} NOT NULL)
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS analysis_history (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            entry_id TEXT NOT NULL, created BIGINT NOT NULL, completed INTEGER NOT NULL,
+            payload TEXT NOT NULL, PRIMARY KEY (user_id, entry_id))
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS analysis_history_state (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            cleared_at BIGINT NOT NULL)
+    """)
     conn.execute(f"""
         CREATE TABLE IF NOT EXISTS reset_codes (
             email TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at {timestamp} NOT NULL,
@@ -171,6 +183,8 @@ def _clear_accounts_once() -> None:
             """
             DELETE FROM reset_codes;
             DELETE FROM sessions;
+            DELETE FROM analysis_history;
+            DELETE FROM analysis_history_state;
             DELETE FROM users;
             DELETE FROM sqlite_sequence WHERE name = 'users';
             """
@@ -184,6 +198,62 @@ def _clear_accounts_once() -> None:
     log.warning("Учётные записи удалены, записей было: %s. Чтобы повторить "
                 "очистку позже, задайте переменной RECOIN_CLEAR_ACCOUNTS "
                 "другое значение.", removed)
+
+
+def _history_cleared_at(conn, user_id: int) -> int:
+    row = _execute(conn, "SELECT cleared_at FROM analysis_history_state WHERE user_id = ?", (user_id,)).fetchone()
+    return row["cleared_at"] if row else 0
+
+
+def read_analysis_history(user_id: int) -> dict:
+    with _connect() as conn:
+        entries = _execute(conn, "SELECT payload FROM analysis_history WHERE user_id = ?", (user_id,)).fetchall()
+        return {
+            "cleared_at": _history_cleared_at(conn, user_id),
+            "entries": [json.loads(row["payload"]) for row in entries],
+        }
+
+
+def _lock_history(conn, user_id: int) -> None:
+    if isinstance(conn, sqlite3.Connection):
+        conn.execute("BEGIN IMMEDIATE")
+    else:
+        _execute(conn, "SELECT id FROM users WHERE id = ? FOR UPDATE", (user_id,)).fetchone()
+
+
+def write_analysis_history(user_id: int, entry: dict, imported: bool) -> tuple[dict | None, int]:
+    with _connect() as conn:
+        _lock_history(conn, user_id)
+        cleared_at = _history_cleared_at(conn, user_id)
+        if entry["created"] <= cleared_at:
+            return None, cleared_at
+        _execute(conn, """
+            INSERT INTO analysis_history (user_id, entry_id, created, completed, payload)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (user_id, entry_id) DO UPDATE SET
+                completed = excluded.completed, payload = excluded.payload
+            WHERE analysis_history.completed = 0 AND (excluded.completed = 1 OR ? = 0)
+        """, (user_id, entry["id"], entry["created"], int(entry["report"] is not None),
+              json.dumps(entry, ensure_ascii=False, separators=(",", ":")), int(imported)))
+        row = _execute(
+            conn, "SELECT payload FROM analysis_history WHERE user_id = ? AND entry_id = ?", (user_id, entry["id"])
+        ).fetchone()
+        return json.loads(row["payload"]), cleared_at
+
+
+def clear_analysis_history(user_id: int) -> int:
+    with _connect() as conn:
+        _lock_history(conn, user_id)
+        newest = _execute(
+            conn, "SELECT MAX(created) AS newest FROM analysis_history WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        cleared_at = max(int(time.time() * 1000), newest["newest"] or 0, _history_cleared_at(conn, user_id))
+        _execute(conn, "DELETE FROM analysis_history WHERE user_id = ?", (user_id,))
+        _execute(conn, """
+            INSERT INTO analysis_history_state (user_id, cleared_at) VALUES (?, ?)
+            ON CONFLICT (user_id) DO UPDATE SET cleared_at = excluded.cleared_at
+        """, (user_id, cleared_at))
+        return cleared_at
 
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:

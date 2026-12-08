@@ -1,7 +1,9 @@
-from uuid import uuid4
 import os
+import time
+from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import auth
 from app.backup_accounts import backup
@@ -60,6 +62,46 @@ def test_reset_code_is_blocked_after_five_failed_attempts(local_db):
     assert auth.reset_password(user.email, fresh_code, "NewPassword!2") == user
 
 
+def test_analysis_history_syncs_across_sessions_and_does_not_restore_deleted_entries(local_db):
+    from app.main import app
+
+    user = auth.register("history@example.org", "ExamplePass!1", "Тест")
+    other = auth.register("other-history@example.org", "ExamplePass!1", "Тест")
+    created = int(time.time() * 1000)
+    entry = {
+        "id": str(uuid4()), "created": created, "when": "08.12.2026",
+        "period": "Декабрь 2026", "spent": 100,
+        "dash": {
+            "totals": {"net_expense": 100},
+            "statements": [{"period": "01.12.2026 – 08.12.2026", "source": "private.pdf"}],
+            "pending_accounts": [{"key": "full-account-number"}],
+            "spending_breakdown": {"debited": 10000, "counted": 10000, "groups": [{"operations": [1]}]},
+        },
+        "report": None,
+    }
+    with TestClient(app) as first, TestClient(app) as second, TestClient(app) as outsider:
+        first.cookies.set("recoin_auth", auth.start_session(user.id))
+        second.cookies.set("recoin_auth", auth.start_session(user.id))
+        assert outsider.get("/api/history").status_code == 401
+        outsider.cookies.set("recoin_auth", auth.start_session(other.id))
+
+        assert first.put("/api/history", json=entry).status_code == 200
+        completed = {**entry, "report": {"score": 0}}
+        assert second.put("/api/history?imported=true", json=completed).status_code == 200
+        assert first.put("/api/history?imported=true", json=entry).status_code == 200
+        auth.init_db()
+        synced = first.get("/api/history").json()["entries"]
+        assert len(synced) == 1 and synced[0]["report"]["score"] == 0
+        assert synced[0]["dash"]["statements"] == [{"period": "01.12.2026 – 08.12.2026"}]
+        assert "pending_accounts" not in synced[0]["dash"]
+        assert "groups" not in synced[0]["dash"]["spending_breakdown"]
+        assert outsider.get("/api/history").json()["entries"] == []
+
+        assert second.delete("/api/history").status_code == 200
+        assert first.put("/api/history?imported=true", json=completed).json()["entry"] is None
+        assert first.get("/api/history").json()["entries"] == []
+
+
 def test_postgres_import_preserves_accounts(local_db, monkeypatch):
     url = os.getenv("RECOIN_TEST_POSTGRES_URL")
     if not url:
@@ -72,17 +114,23 @@ def test_postgres_import_preserves_accounts(local_db, monkeypatch):
     token = auth.start_session(user.id)
     auth.set_avatar(user.id, b"test-avatar", "image/png")
     code, _ = auth.create_reset_code(user.email)
+    entry = {"id": str(uuid4()), "created": int(time.time() * 1000), "report": {"score": 80}}
+    auth.write_analysis_history(user.id, entry, False)
 
     schema = sql.Identifier("recoin_test_" + uuid4().hex)
     with psycopg.connect(url, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
         try:
             monkeypatch.setenv("RECOIN_DATABASE_URL", make_conninfo(url, options="-c search_path=" + schema.as_string()))
-            assert migrate(local_db) == {"users": 1, "sessions": 1, "reset_codes": 1}
+            assert migrate(local_db) == {
+                "users": 1, "sessions": 1, "reset_codes": 1,
+                "analysis_history": 1, "analysis_history_state": 0,
+            }
             auth.init_db()
             assert auth.authenticate(user.email, "ExamplePass!1").id == user.id
             assert auth.user_for_token(token).id == user.id
             assert auth.get_avatar(user.id) == (b"test-avatar", "image/png")
+            assert auth.read_analysis_history(user.id)["entries"] == [entry]
             with pytest.raises(ValueError, match="уже содержит данные"):
                 migrate(local_db)
             assert auth.register("second@example.org", "OtherPass!2").id > user.id

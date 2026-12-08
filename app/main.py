@@ -23,7 +23,7 @@ from starlette.datastructures import UploadFile as MultipartFile
 from starlette.formparsers import MultiPartException
 from starlette.requests import Request
 
-from . import agent, analytics, auth, fallback, mailer, netting, portfolio
+from . import agent, analytics, auth, fallback, history, mailer, netting, portfolio
 from .categorizer import categorize_all, clean_merchant
 from .config import data_dir, get_settings
 from .models import KIND_PERSON, UNIDENTIFIED_SBP, Transaction
@@ -593,6 +593,32 @@ def set_accounts(body: dict, recoin_auth: str | None = Cookie(default=None)):
     payload = state["payload"]
     payload["spending_breakdown"] = _spending_breakdown(state["portfolio"], state["netting"])
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/history")
+def get_history(recoin_auth: str | None = Cookie(default=None)):
+    user = _require_user(recoin_auth)
+    return JSONResponse(auth.read_analysis_history(user.id), headers={"Cache-Control": "no-store"})
+
+
+@app.put("/api/history")
+def put_history(entry: history.HistoryEntry, imported: bool = False,
+                recoin_auth: str | None = Cookie(default=None)):
+    user = _require_user(recoin_auth)
+    if entry.created > int(time.time() * 1000) + 24 * 60 * 60 * 1000:
+        raise HTTPException(status_code=400, detail="Проверьте дату и время устройства.")
+    if len(entry.model_dump_json()) > 200_000:
+        raise HTTPException(status_code=413, detail="Разбор слишком велик для сохранения.")
+    snapshot = entry.model_dump(exclude_none=True)
+    snapshot.setdefault("report", None)
+    saved, cleared_at = auth.write_analysis_history(user.id, snapshot, imported)
+    return JSONResponse({"entry": saved, "cleared_at": cleared_at}, headers={"Cache-Control": "no-store"})
+
+
+@app.delete("/api/history")
+def delete_history(recoin_auth: str | None = Cookie(default=None)):
+    user = _require_user(recoin_auth)
+    return JSONResponse({"cleared_at": auth.clear_analysis_history(user.id)}, headers={"Cache-Control": "no-store"})
 
 
 def _spending_breakdown(folio: portfolio.Portfolio, result: netting.NettingResult) -> dict[str, Any]:

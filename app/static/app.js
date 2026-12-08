@@ -1188,6 +1188,7 @@ $("go-dash").onclick = async () => {
 $("go-questions").onclick = () => { go(3); loadQuestions(); };
 
 $("start-over").onclick = async () => {
+  await historyRequests;
   await fetch("/api/reset", { method: "POST" });
   location.reload();
 };
@@ -1224,6 +1225,7 @@ async function loadProfile() {
   if (res.status === 401) { location.href = "/"; return; }
   paintProfile(await res.json());
   renderHistory();
+  void syncHistory();
 }
 
 $("open-profile").onclick = () => {
@@ -1266,8 +1268,12 @@ loadProfile();
 
 /* ---------- история разборов ---------- */
 
-// История хранится в браузере. У каждой карточки свой ключ, поэтому
-// сохранение в одной вкладке не переписывает другие карточки.
+// Локальные карточки остаются доступны, пока идёт синхронизация аккаунта.
+let syncedHistory = new Map();
+const pendingHistory = new Map();
+let historyClearedAt = 0;
+let historyRequests = Promise.resolve();
+let historyRefresh = null;
 
 // Лицевая сторона карточки: основной цвет, светлый край и полоса.
 const HISTORY_SKINS = [
@@ -1302,28 +1308,110 @@ function parseHistoryValue(key) {
   catch { return null; }
 }
 
-function readHistory() {
+function readLocalHistory() {
   try {
     const legacy = parseHistoryValue(legacyHistoryKey());
     const entries = new Map();
     for (const entry of [...(Array.isArray(legacy) ? legacy : []), ...historyEntryKeys().map(parseHistoryValue)]) {
       if (entry?.id && entry.dash) entries.set(entry.id, entry);
     }
-    return [...entries.values()].sort((a, b) => (b.reviewedAt ?? b.created) - (a.reviewedAt ?? a.created));
+    return [...entries.values()];
   } catch {
     return [];
   }
 }
 
+function readHistory() {
+  const entries = new Map(syncedHistory);
+  for (const entry of [...readLocalHistory(), ...pendingHistory.values()]) {
+    if (entry.created <= historyClearedAt) continue;
+    if (!entries.get(entry.id)?.report) entries.set(entry.id, entry);
+  }
+  return [...entries.values()].filter((entry) => entry.created > historyClearedAt)
+    .sort((a, b) => (b.reviewedAt ?? b.created) - (a.reviewedAt ?? a.created));
+}
+
+function queueHistory(request) {
+  const result = historyRequests.then(request);
+  historyRequests = result.catch(() => {});
+  return result;
+}
+
+function historySnapshot(entry) {
+  const { id, created, reviewedAt, when, period, spent, operations, report, dash } = entry;
+  return {
+    id, created, reviewedAt, when, period, spent, operations, report,
+    dash: {
+      totals: dash.totals,
+      statements: (dash.statements || []).map(({ period }) => ({ period })),
+      categories: dash.categories,
+      months_detail: dash.months_detail,
+      merchants: dash.merchants,
+      biggest: dash.biggest,
+      regulars: dash.regulars,
+      spending_breakdown: dash.spending_breakdown
+        ? { debited: dash.spending_breakdown.debited, counted: dash.spending_breakdown.counted }
+        : undefined,
+    },
+  };
+}
+
+async function saveHistoryOnServer(entry, imported = false) {
+  const response = await fetch(imported ? "/api/history?imported=true" : "/api/history", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(historySnapshot(entry)),
+  });
+  if (!response.ok) throw new Error("History upload failed");
+  const { entry: saved, cleared_at } = await response.json();
+  historyClearedAt = Math.max(historyClearedAt, cleared_at);
+  if (saved) syncedHistory.set(saved.id, saved);
+  if (pendingHistory.get(entry.id) === entry) pendingHistory.delete(entry.id);
+}
+
+function syncHistory() {
+  if (historyRefresh) return historyRefresh;
+  historyRefresh = queueHistory(async () => {
+    try {
+      const response = await fetch("/api/history", { cache: "no-store" });
+      if (!response.ok) throw new Error("History download failed");
+      const { entries, cleared_at } = await response.json();
+      syncedHistory = new Map(entries.map((entry) => [entry.id, entry]));
+      historyClearedAt = cleared_at;
+      // Уже сохранённые версии не отправляются повторно. Старые карточки
+      // становятся доступны и на других устройствах после первого открытия.
+      let failed = false;
+      for (const entry of readHistory()) {
+        const remote = syncedHistory.get(entry.id);
+        if (remote && (remote.report || !entry.report)) continue;
+        try { await saveHistoryOnServer(entry, true); }
+        catch { failed = true; }
+      }
+      state.historySaveFailed = failed;
+    } catch {
+      state.historySaveFailed = true;
+    } finally {
+      historyRefresh = null;
+      renderHistory();
+    }
+  });
+  return historyRefresh;
+}
+
 function writeHistoryEntry(entry) {
+  pendingHistory.set(entry.id, entry);
   try {
     localStorage.setItem(historyPrefix() + entry.id, JSON.stringify(entry));
-    state.historySaveFailed = false;
-    return true;
-  } catch {
-    state.historySaveFailed = true;
-    return false;
-  }
+  } catch { /* Сохранение на сервере доступно без локального хранилища. */ }
+  return queueHistory(async () => {
+    try {
+      await saveHistoryOnServer(entry);
+      state.historySaveFailed = false;
+    } catch {
+      state.historySaveFailed = true;
+    }
+    renderHistory();
+  });
 }
 
 function periodLabel(d) {
@@ -1338,7 +1426,7 @@ function newHistoryEntry() {
   const now = new Date();
   return {
     id: crypto.randomUUID(),
-    created: now.getTime(),
+    created: Math.max(now.getTime(), historyClearedAt + 1),
     when: now.toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "medium" }),
     report: null,
   };
@@ -1346,27 +1434,21 @@ function newHistoryEntry() {
 
 function rememberDash(d) {
   if (!d) return;
-  const current = parseHistoryValue(historyPrefix() + state.historyId);
+  const current = readHistory().find((entry) => entry.id === state.historyId);
   const entry = current && !current.report ? current : newHistoryEntry();
   entry.period = periodLabel(d);
   entry.spent = d.totals.net_expense;
   entry.operations = d.totals.operations;
-  entry.dash = { ...d };
-  for (const key of ["accounts", "pending_accounts", "awaiting_statements"]) {
-    if (d[key]) entry.dash[key] = d[key].map(({ examples, ...row }) => row);
-  }
-  if (d.spending_breakdown) {
-    const { debited, counted } = d.spending_breakdown;
-    entry.dash.spending_breakdown = { debited, counted };
-  }
+  entry.dash = historySnapshot({ dash: d }).dash;
 
-  state.historyId = writeHistoryEntry(entry) ? entry.id : null;
+  state.historyId = entry.id;
+  void writeHistoryEntry(entry);
   renderHistory();
 }
 
 function rememberReport(report, id) {
   if (!id) return;
-  const current = parseHistoryValue(historyPrefix() + id);
+  const current = readHistory().find((entry) => entry.id === id);
   if (!current) return;
   const entry = {
     ...current,
@@ -1374,7 +1456,8 @@ function rememberReport(report, id) {
     reviewedAt: Date.now(),
     report,
   };
-  if (writeHistoryEntry(entry) && state.historyId === id) state.historyId = entry.id;
+  if (state.historyId === id) state.historyId = entry.id;
+  void writeHistoryEntry(entry);
   renderHistory();
 }
 
@@ -1555,7 +1638,10 @@ function setHistoryOpen(open) {
   $("history-panel").hidden = !open;
   $("history-open").setAttribute("aria-expanded", String(open));
   $("profile-rating").setAttribute("aria-expanded", String(open));
-  if (open) renderHistory();
+  if (open) {
+    renderHistory();
+    void syncHistory();
+  }
 }
 
 $("history-open").onclick = () => setHistoryOpen($("history-panel").hidden);
@@ -1567,15 +1653,28 @@ $("profile-rating").onclick = () => {
   heading.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
 };
 
-$("history-clear").onclick = () => {
-  try {
-    for (const key of [legacyHistoryKey(), ...historyEntryKeys()]) localStorage.removeItem(key);
-    state.historyId = null;
-    state.historySaveFailed = false;
-  } catch {
-    state.historySaveFailed = true;
-  }
-  renderHistory();
+$("history-clear").onclick = async () => {
+  const message = document.documentElement.lang === "en"
+    ? "Clear the review history on all devices?"
+    : "Очистить историю разборов на всех устройствах?";
+  if (!window.confirm(message)) return;
+  await queueHistory(async () => {
+    try {
+      const response = await fetch("/api/history", { method: "DELETE" });
+      if (!response.ok) throw new Error("History deletion failed");
+      historyClearedAt = (await response.json()).cleared_at;
+      syncedHistory.clear();
+      pendingHistory.clear();
+      state.historyId = null;
+      state.historySaveFailed = false;
+      try {
+        for (const key of [legacyHistoryKey(), ...historyEntryKeys()]) localStorage.removeItem(key);
+      } catch { /* Серверная отметка исключает старые локальные записи. */ }
+    } catch {
+      state.historySaveFailed = true;
+    }
+    renderHistory();
+  });
 };
 
 $("hist-close").onclick = closeHistory;
