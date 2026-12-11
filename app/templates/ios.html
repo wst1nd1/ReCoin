@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142131">
+  <meta name="description" content="ReCoin for iPhone analyzes bank statements and suggests where you could spend less. Join the US launch waitlist.">
+  <meta property="og:title" content="ReCoin for iPhone">
+  <meta property="og:description" content="Find ways to save based on what you actually spend. Join the US launch waitlist.">
+  <title>ReCoin for iPhone | Find ways to spend less</title>
+  <link rel="icon" href="/static/recoin-logo.png?v={{ v }}" type="image/png">
+  <link rel="stylesheet" href="/static/ios.css?v={{ v }}">
+  <script src="/static/ios.js?v={{ v }}" defer></script>
+</head>
+<body>
+  <header class="shell topbar" id="top">
+    <a class="brand" href="#top" aria-label="ReCoin, back to top">
+      <img src="/static/recoin-logo.png?v={{ v }}" alt="" width="26" height="26">
+      ReCoin
+    </a>
+    <a class="top-action" href="#waitlist">Join the waitlist</a>
+  </header>
+
+  <main>
+    <section class="shell hero" aria-labelledby="hero-heading">
+      <div class="hero-copy">
+        <p class="platform">ReCoin for iPhone</p>
+        <h1 id="hero-heading">Find ways to spend less.</h1>
+        <p class="intro">ReCoin reads your bank statement, shows what you spent, and suggests specific changes that could save you money.</p>
+        <div class="hero-actions">
+          <a class="button gold" href="#waitlist">Join the waitlist</a>
+          <a class="text-link" href="#how">How it works</a>
+        </div>
+      </div>
+
+      <figure class="hero-figure">
+        <div class="hero-scene" aria-hidden="true">
+          <div class="orbit"></div>
+          <div class="mock-receipt">
+            <span>Bank statement</span>
+            <div><span>Period</span><b>Nov 1–30</b></div>
+            <div><span>File type</span><b>PDF</b></div>
+          </div>
+          <div class="phone">
+            <img class="phone-display" src="/static/ios-statement.webp?v={{ v }}" alt="" width="780" height="1600" fetchpriority="high">
+          </div>
+        </div>
+        <figcaption>App concept with fictional transactions</figcaption>
+      </figure>
+    </section>
+
+    <section class="how-section" id="how" aria-labelledby="how-heading">
+      <div class="shell">
+        <div class="how-heading">
+          <h2 id="how-heading">How it works</h2>
+          <p>Start with a PDF statement from your bank. ReCoin reviews the transactions and uses the numbers to suggest where you could cut back.</p>
+        </div>
+        <div class="app-screens">
+          <figure class="app-screen">
+            <img src="/static/ios-statement.webp?v={{ v }}" width="780" height="1600" loading="lazy" decoding="async" alt="Statement review with an imported PDF, $1,248.60 in spending, and separate lines for transfers and refunds">
+            <figcaption>
+              <h3>Review your statement</h3>
+              <p>See your purchases by category and check the math. ReCoin separates transfers between your accounts and accounts for refunds in your spending total.</p>
+            </figcaption>
+          </figure>
+          <figure class="app-screen">
+            <img src="/static/ios-savings.webp?v={{ v }}" width="780" height="1600" loading="lazy" decoding="async" alt="Savings suggestions based on takeout and a streaming charge, with $87.99 in potential savings over four weeks">
+            <figcaption>
+              <h3>Find a place to cut back</h3>
+              <p>See what a small change could save. Try one fewer takeout order a week, or review a subscription you rarely use. Each estimate shows the math behind it.</p>
+            </figcaption>
+          </figure>
+          <figure class="app-screen">
+            <img src="/static/ios-assistant.webp?v={{ v }}" width="780" height="1600" loading="lazy" decoding="async" alt="Concept chat where the planned ReCoin assistant answers a question about saving $75 a month using a sample statement">
+            <figcaption>
+              <h3>Ask a follow-up</h3>
+              <p>We’re planning an AI assistant you can ask about your statement. Give it a goal like saving $75 a month, then ask what to try if you want to keep a subscription.</p>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="shell waitlist" id="waitlist" aria-labelledby="waitlist-heading">
+      <div class="section-copy">
+        <h2 id="waitlist-heading">Get the launch email.</h2>
+        <p>ReCoin for iPhone is in development for the US. Leave your email and we’ll let you know when it’s available.</p>
+      </div>
+      <form class="waitlist-form" id="launch-form" method="post" action="/api/ios/waitlist">
+        <label for="launch-email">Email address</label>
+        <div class="email-row">
+          <input type="email" name="email" id="launch-email" placeholder="you@example.com" maxlength="254" autocomplete="email" required>
+          <button class="button gold" type="submit">Join the waitlist</button>
+        </div>
+        <label class="consent"><input type="checkbox" name="consent" required>I agree to receive a launch email from ReCoin.</label>
+        <p id="launch-status" class="form-status" role="status" hidden></p>
+        <p id="launch-error" class="form-error" role="alert" hidden></p>
+      </form>
+      <noscript><p>Enable JavaScript to join the waitlist.</p></noscript>
+    </section>
+  </main>
+
+  <footer class="shell footer">
+    <span>ReCoin</span>
+    <a href="#top">Back to top</a>
+  </footer>
+</body>
+</html>

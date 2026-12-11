@@ -24,7 +24,7 @@ from starlette.datastructures import UploadFile as MultipartFile
 from starlette.formparsers import MultiPartException
 from starlette.requests import Request
 
-from . import agent, analytics, auth, fallback, history, mailer, netting, portfolio
+from . import agent, analytics, auth, fallback, history, ios_preview, mailer, netting, portfolio
 from .categorizer import categorize_all, clean_merchant
 from .config import data_dir, get_settings
 from .models import KIND_PERSON, UNIDENTIFIED_SBP, Transaction
@@ -57,6 +57,8 @@ app = FastAPI(title="ReCoin")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 auth.init_db()
+ios_preview.init_db()
+app.include_router(ios_preview.router)
 
 
 @dataclass
@@ -333,6 +335,13 @@ async def index(request: Request, recoin_auth: str | None = Cookie(default=None)
         return RedirectResponse("/app", status_code=303)
     return templates.TemplateResponse(
         request, "landing.html", {"request": request, "v": _asset_version()}
+    )
+
+
+@app.get("/ios", response_class=HTMLResponse)
+def ios_landing(request: Request):
+    return templates.TemplateResponse(
+        request, "ios.html", {"v": _asset_version()}
     )
 
 
