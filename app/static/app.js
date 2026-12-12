@@ -1,47 +1,27 @@
 "use strict";
 
-// Значки разделов. Кнопка в боковой панели показывает тот, что соответствует
-// открытому разделу.
-const ICONS = {
-  upload: '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h4"/></svg>',
-  accounts: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg>',
-  dash: '<svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>',
-  questions: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.6 2.6 0 1 1 3.3 2.5c-.6.2-.8.7-.8 1.3v.4"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>',
-  report: '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-9V3z"/></svg>',
-  profile: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>',
-  feedback: '<svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5z"/><path d="M8 7.5h7M8 11h5"/></svg>',
-};
-
 const STEPS = [
-  { id: "s-upload", slug: "vypiski", icon: "upload", group: 0, title: "Выписки",
+  { id: "s-upload", slug: "vypiski", title: "Выписки",
     sub: "Загрузите PDF из банка – разберём операции и посчитаем настоящие траты." },
-  { id: "s-accounts", slug: "scheta", icon: "accounts", group: 0, title: "Счета",
+  { id: "s-accounts", slug: "scheta", title: "Счета",
     sub: "Уточните назначение счетов – от этого зависят итоговые цифры." },
-  { id: "s-dash", slug: "traty", icon: "dash", group: 0, title: "Траты",
+  { id: "s-dash", slug: "traty", title: "Траты",
     sub: "Куда уходили деньги за загруженный период." },
-  { id: "s-questions", slug: "voprosy", icon: "questions", group: 1, title: "Вопросы",
+  { id: "s-questions", slug: "voprosy", title: "Вопросы",
     sub: "Несколько вопросов, чтобы разбор был точнее." },
-  { id: "s-report", slug: "razbor", icon: "report", group: 1, title: "Разбор",
+  { id: "s-report", slug: "razbor", title: "Разбор",
     sub: "Что получается, что мешает и что с этим делать." },
-  { id: "s-profile", slug: "profil", icon: "profile", group: 2, title: "Профиль" },
-  { id: "s-feedback", slug: "otzyv", icon: "feedback", group: 3, title: "Оставить отзыв",
+  { id: "s-profile", slug: "profil", title: "Профиль" },
+  { id: "s-feedback", slug: "otzyv", title: "Оставить отзыв",
     sub: "Расскажите, что стоит улучшить, мы читаем всё." },
 ];
 
-// Группы разделов. Каждой соответствует одна кнопка боковой панели.
-const GROUPS = [
-  { first: 0, label: "Разбор выписки" },
-  { first: 3, label: "Итог" },
-];
-
-// Золотая гамма ведущая, остальные оттенки подобраны так, чтобы соседние
-// сегменты кольца различались.
 const CAT_COLORS = {
-  "Продукты": "#d9a336",
-  "Кафе и рестораны": "#a86e18",
-  "Транспорт": "#edd08a",
+  "Продукты": "#dea73d",
+  "Кафе и рестораны": "#388396",
+  "Транспорт": "#95b7bf",
   "Жильё и ЖКУ": "#2f7fa8",
-  "Развлечения": "#c9873f",
+  "Развлечения": "#db8064",
   "Ставки": "#d9584a",
   "Спортзал": "#12a06a",
   "Здоровье": "#7a9e3f",
@@ -53,7 +33,7 @@ const CAT_COLORS = {
   "Переводы": "#d2cec4",
   "Наличные": "#bdb8ab",
   // «Прочее» часто самая крупная статья, поэтому цвет заметный, а не почти белый.
-  "Прочее": "#8a8578",
+  "Прочее": "#6c869d",
 };
 
 // Цвет для категорий, которых нет в списке выше.
@@ -105,51 +85,30 @@ function deltaMark(delta) {
 
 /* ---------- навигация ---------- */
 
-// Последний открытый раздел каждой группы. Кнопка возвращает туда, где
-// пользователь остановился, а не в начало группы. Третья группа – отзыв,
-// её кнопка стоит отдельно внизу панели.
-const lastInGroup = [0, 3, 5, 6];
 const PROFILE_STEP = 5;
 const FEEDBACK_STEP = 6;
-// Разделы вне ленты разбора: попадать в них можно всегда, и они не
-// открывают шаги, до которых пользователь ещё не дошёл.
 const SIDE_STEPS = new Set([PROFILE_STEP, FEEDBACK_STEP]);
+let analysisStep = 0;
+let resultStep = 3;
 
-function renderRail() {
-  const current = STEPS[state.step];
+$("analysis-btn").onclick = () => go(analysisStep);
+$("result-btn").onclick = () => go(resultStep);
 
-  $("rail-nav").innerHTML = GROUPS.map((group, index) => {
-    const inGroup = current.group === index;
-    // На кнопке значок открытого раздела, если группа активна,
-    // иначе значок того раздела, где пользователь был в ней последний раз.
-    const step = STEPS[inGroup ? state.step : lastInGroup[index]];
-    const locked = group.first > state.reached;
-    return `
-      <button class="rail-btn${inGroup ? " active" : ""}" data-group="${index}"
-              title="${inGroup ? step.title : group.label}"
-              aria-label="${inGroup ? step.title : group.label}"
-              ${locked ? "disabled" : ""}>${ICONS[step.icon]}</button>`;
-  }).join("");
-
-  $("rail-nav").querySelectorAll("[data-group]").forEach((btn) => {
-    btn.onclick = () => {
-      const index = Number(btn.dataset.group);
-      if (GROUPS[index].first > state.reached) return;
-      go(lastInGroup[index]);
-    };
-  });
-
-  $("feedback-btn").classList.toggle("active", state.step === FEEDBACK_STEP);
+function renderNavigation() {
+  $("result-btn").hidden = state.reached < 3;
+  $("analysis-btn").setAttribute("aria-current", state.step < 3 ? "page" : "false");
+  $("result-btn").setAttribute("aria-current", [3, 4].includes(state.step) ? "page" : "false");
+  document.querySelector(".titles").hidden = state.step === 0;
 }
 
 function go(index, push = true) {
   state.step = index;
-  // Отзыв доступен всегда и не считается пройденным шагом разбора,
-  // иначе он открыл бы разделы, до которых пользователь ещё не дошёл.
+  // Вспомогательные экраны не меняют прогресс разбора.
   if (!SIDE_STEPS.has(index)) {
     state.reached = Math.max(state.reached, index);
   }
-  lastInGroup[STEPS[index].group] = index;
+  if (index < 3) analysisStep = index;
+  if (index === 3 || index === 4) resultStep = index;
 
   document.querySelectorAll(".screen").forEach((el) => el.classList.remove("on"));
   $(STEPS[index].id).classList.add("on");
@@ -159,7 +118,7 @@ function go(index, push = true) {
   subtitle.textContent = STEPS[index].sub ?? "";
   subtitle.hidden = !subtitle.textContent;
 
-  renderRail();
+  renderNavigation();
 
   // Каждый переход попадает в историю браузера, поэтому разделы внутри
   // группы листаются его стрелками «назад» и «вперёд».
@@ -178,7 +137,7 @@ window.addEventListener("popstate", (event) => {
 $("feedback-btn").onclick = () => go(FEEDBACK_STEP);
 
 // Кнопки на заглушках пустых разделов ведут к загрузке выписки.
-document.querySelectorAll("#dash [data-goto-upload], #report [data-goto-upload]").forEach((btn) => {
+document.querySelectorAll("#dash [data-goto-upload], #report [data-goto-upload], #history-empty [data-goto-upload]").forEach((btn) => {
   btn.onclick = () => go(0);
 });
 
@@ -212,7 +171,17 @@ $("logout").onclick = async () => {
 
 const drop = $("drop");
 const fileInput = $("file");
+const initialTitle = "Разбор выписки";
+const initialHint = "Покажем траты по категориям, регулярные списания и крупные покупки.";
 let uploadConflicts = [];
+
+function setUploading(busy) {
+  drop.classList.toggle("busy", busy);
+  drop.setAttribute("aria-busy", String(busy));
+  fileInput.disabled = busy;
+  drop.querySelector(".spinner").hidden = !busy;
+  drop.querySelector(".pick-statement").hidden = busy;
+}
 
 ["dragenter", "dragover"].forEach((ev) =>
   drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("hot"); })
@@ -258,9 +227,7 @@ async function upload(files, replacement = null) {
   for (const f of files) form.append("files", f);
   for (const statement of replacement?.previous || []) form.append("replace", statement.id);
 
-  drop.classList.add("busy");
-  fileInput.disabled = true;
-  $("swarm-root").setAttribute("data-paused", "");
+  setUploading(true);
   $("drop-title").textContent = "Читаю выписку…";
   $("drop-sub").textContent = files.length > 1 ? `${files.length} файла` : files[0].name;
   $("upload-error").innerHTML = "";
@@ -280,15 +247,13 @@ async function upload(files, replacement = null) {
     renderUploadConflicts();
     $("upload-actions").hidden = false;
     $("drop-title").textContent = "Выписка загружена";
-    $("drop-sub").textContent = "можно добавить ещё одну";
+    $("drop-sub").textContent = "Можно добавить ещё одну выписку или продолжить разбор.";
   } catch (err) {
     $("upload-error").innerHTML = `<div class="err">${escapeHTML(err.message)}</div>`;
-    $("drop-title").textContent = "Перетащите выписку в PDF";
-    $("drop-sub").textContent = "или нажмите, чтобы выбрать файл";
+    $("drop-title").textContent = initialTitle;
+    $("drop-sub").textContent = initialHint;
   } finally {
-    drop.classList.remove("busy");
-    $("swarm-root").removeAttribute("data-paused");
-    fileInput.disabled = false;
+    setUploading(false);
     fileInput.value = "";
   }
 }
@@ -555,9 +520,9 @@ function spark(months) {
            role="img" aria-label="Траты по месяцам">
         <defs>
           <linearGradient id="${fillId}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#d9a336" stop-opacity="0.3"/>
-            <stop offset="55%" stop-color="#d9a336" stop-opacity="0.12"/>
-            <stop offset="100%" stop-color="#d9a336" stop-opacity="0.02"/>
+            <stop offset="0%" stop-color="#dea73d" stop-opacity="0.3"/>
+            <stop offset="55%" stop-color="#dea73d" stop-opacity="0.12"/>
+            <stop offset="100%" stop-color="#dea73d" stop-opacity="0.02"/>
           </linearGradient>
         </defs>
         ${guides}
@@ -595,7 +560,7 @@ function bindChart(months, root = document) {
       <circle class="halo" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="13"/>
       <circle class="hot-dot" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="6"/>`;
     tip.hidden = false;
-    tip.style.left = `${(px / w) * 100}%`;
+    tip.style.setProperty("--point", `${(px / w) * 100}cqw`);
     tip.style.top = `${(py / h) * 100}%`;
     tip.innerHTML = `${money(months[index].amount)}<small>${escapeHTML(months[index].label)}</small>`;
   };
@@ -625,7 +590,7 @@ function bindChart(months, root = document) {
 
 // Кольцо категорий: сегменты появляются по очереди, наведение подсвечивает долю.
 function donut(categories) {
-  const size = 196, stroke = 26, r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  const size = 180, stroke = 18, r = (size - stroke) / 2, c = 2 * Math.PI * r;
   const total = categories.reduce((s, x) => s + x.amount, 0) || 1;
   let offset = 0;
 
@@ -633,7 +598,7 @@ function donut(categories) {
     const len = (cat.amount / total) * c;
     const seg = `<circle class="donut-seg" data-index="${i}"
       cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none"
-      stroke="${catColor(cat.name)}" stroke-width="${stroke}" stroke-linecap="round"
+      stroke="${catColor(cat.name)}" stroke-width="${stroke}" stroke-linecap="butt"
       stroke-dasharray="0 ${c}" stroke-dashoffset="${-offset}"
       transform="rotate(-90 ${size / 2} ${size / 2})"
       style="transition: stroke-dasharray 0.8s cubic-bezier(0.25,0.8,0.3,1) ${(i * 0.06).toFixed(2)}s, filter 0.2s, opacity 0.2s"
@@ -887,10 +852,12 @@ function renderDash(d, root = $("dash")) {
   root.innerHTML = `
     <div class="verdict">
       <div>
-        <p class="lead">${breakdown ? "Списания по выпискам" : "Банк насчитал расходов"}</p>
-        <div class="struck num">${debit}</div>
-        <div class="real num">${counted}<small>Учтено в тратах</small></div>
-        <p class="why"><span>Исключено из трат</span> <b class="num">${saved}</b></p>
+        <p class="lead">Учтено в тратах</p>
+        <div class="real num">${counted}</div>
+        <div class="adjustments">
+          <div><span>${breakdown ? "Списания по выпискам" : "Банк насчитал расходов"}</span><b class="num">${debit}</b></div>
+          <div><span>Исключено из трат</span><b class="num">${saved}</b></div>
+        </div>
       </div>
       <aside>${extras.join("")}</aside>
     </div>
@@ -1287,16 +1254,6 @@ let historyClearedAt = 0;
 let historyRequests = Promise.resolve();
 let historyRefresh = null;
 
-// Лицевая сторона карточки: основной цвет, светлый край и полоса.
-const HISTORY_SKINS = [
-  ["#4a5a38", "#8f9a6a", "#2b3522"],
-  ["#8a6a3c", "#c9a36a", "#4a381f"],
-  ["#2f5f63", "#79a7a4", "#1c393c"],
-  ["#9a5c46", "#d19a7e", "#53301f"],
-  ["#36567f", "#7f9fc4", "#1f3049"],
-  ["#6f6a4a", "#b3ab84", "#3a3826"],
-];
-
 function historyEmail() {
   return ($("profile-email").textContent || "").trim().toLowerCase();
 }
@@ -1507,16 +1464,23 @@ function historyDate(entry) {
     : (entry.when || "").match(/\d{2}\.\d{2}\.\d{4}/)?.[0] || "Дата не указана";
 }
 
-function historyCard(entry, index) {
-  const [main, light, band] = HISTORY_SKINS[index % HISTORY_SKINS.length];
+function historyCard(entry) {
+  const period = historyCardPeriod(entry) || "Период не определён";
   const score = historyScore(entry);
   return `
-    <button class="hist-card" type="button" data-id="${escapeHTML(entry.id)}" aria-haspopup="dialog"
-            style="--c-main:${main};--c-light:${light};--c-band:${band}">
-      <span class="hist-chip" aria-hidden="true"></span>
-      <span class="hist-period">
+    <button class="hist-card" type="button" data-id="${escapeHTML(entry.id)}" aria-haspopup="dialog">
+      <span class="hist-card-top" aria-hidden="true">
+        <span class="hist-brand">ReCoin</span>
+        <span class="hist-hardware">
+          <span class="hist-chip"></span>
+          <svg viewBox="0 0 20 26">
+            <path d="M2 9q2 4 0 8M6 6.5q3.5 6.5 0 13M10 4q5 9 0 18M14 1.5q6.5 11.5 0 23"/>
+          </svg>
+        </span>
+      </span>
+      <span class="hist-period${period.length > 19 ? " long" : ""}">
         <small>Период</small>
-        <b>${escapeHTML(historyCardPeriod(entry))}</b>
+        <b>${escapeHTML(period)}</b>
       </span>
       <span class="hist-card-foot">
         <span class="hist-date">
@@ -1644,18 +1608,8 @@ function closeHistory() {
 }
 
 $("profile-rating").onclick = () => {
-  const panel = $("history-panel");
-  const open = panel.hidden;
-  panel.hidden = !open;
-  $("profile-rating").setAttribute("aria-expanded", String(open));
-  if (!open) return;
-
-  renderHistory();
-  void syncHistory();
-  const heading = $("history-heading");
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  heading.focus({ preventScroll: true });
-  heading.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+  $("history-heading").focus({ preventScroll: true });
+  $("history-panel").scrollIntoView({ block: "start", behavior: "smooth" });
 };
 
 $("history-clear").onclick = async () => {
@@ -1887,21 +1841,3 @@ passForm.addEventListener("submit", async (e) => {
 // иначе первое нажатие «назад» никуда не ведёт.
 history.replaceState({ step: 0 }, "", "#" + STEPS[0].slug);
 go(0, false);
-
-// На узком экране профиль переносится в верхнюю полосу, к кнопке отзыва:
-// на телефоне он занимал отдельную строку под заголовком раздела.
-const userWrap = document.querySelector(".user-wrap");
-const railBar = document.querySelector(".rail");
-const topbarRight = document.querySelector(".topbar-right");
-
-if (userWrap && railBar && topbarRight) {
-  const narrowScreen = window.matchMedia("(max-width: 720px)");
-
-  function placeUserWrap() {
-    const target = narrowScreen.matches ? railBar : topbarRight;
-    if (userWrap.parentElement !== target) target.appendChild(userWrap);
-  }
-
-  placeUserWrap();
-  narrowScreen.addEventListener("change", placeUserWrap);
-}

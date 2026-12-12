@@ -1,53 +1,32 @@
 <!doctype html>
-<html lang="ru"{% if neu_preview %} class="neu-preview neu-workspace"{% endif %}>
+<html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ReCoin – кабинет</title>
-<link rel="stylesheet" href="/static/app.css?v={{ v }}">
-<link rel="stylesheet" href="/static/footer.css?v={{ v }}">
 <link rel="stylesheet" href="/static/theme-toggle.css?v={{ v }}">
-{% if neu_preview %}<link rel="stylesheet" href="/static/neu-preview.css?v={{ v }}">{% endif %}
+<link rel="stylesheet" href="/static/app.css?v={{ v }}">
 <link rel="icon" href="/static/recoin-logo.png?v={{ v }}" type="image/png">
 <script src="/static/theme-init.js?v={{ v }}"></script>
 </head>
 <body>
 
-<div class="swarm-fixed" id="swarm-root" aria-hidden="true"></div>
-
 <div class="layout">
-
-  <!-- Боковая панель -->
-  <aside class="rail">
-    <a class="rail-logo" href="/app" title="ReCoin">
-      <img src="/static/recoin-logo.png?v={{ v }}" alt="ReCoin">
-    </a>
-
-    <!-- Две кнопки на пять разделов. Значок показывает, где пользователь
-         находится сейчас, переход между разделами внутри группы идёт
-         стрелками браузера. Содержимое кнопок подставляет app.js. -->
-    <nav class="rail-nav" id="rail-nav"></nav>
-
-    <button class="rail-btn quiet" id="feedback-btn" title="Оставить отзыв" aria-label="Оставить отзыв">
-      <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5z"/><path d="M8 7.5h7M8 11h5"/></svg>
-    </button>
-  </aside>
-
-  <!-- Основная область -->
-  <div class="main">
-
-    <header class="topbar">
-      <div class="titles">
-        <h1 id="page-title">Выписки</h1>
-        <p id="page-sub">Загрузите PDF из банка – разберём операции и посчитаем настоящие траты.</p>
-      </div>
-
-      <div class="topbar-right">
+  <header class="topbar">
+    <a class="brand" href="/app"><img src="/static/recoin-logo.png?v={{ v }}" alt=""><span>Re<b>Coin</b></span></a>
+    <nav id="rail-nav">
+      <button id="analysis-btn">
+        <svg viewBox="0 0 24 24"><path d="M4 20V9m6 11V4m6 16v-7m6 7V7"/></svg>
+        Анализ
+      </button>
+      <button id="result-btn" hidden>Итог</button>
+    </nav>
+    <div class="tools">
         <button class="lang-toggle"></button>
         <button class="theme-toggle" aria-label="Включить тёмную тему"></button>
 
         <div class="user-wrap">
-          <button class="user" id="user-btn" aria-expanded="false" aria-haspopup="menu">
+          <button class="user" id="user-btn" aria-label="Профиль" aria-expanded="false" aria-haspopup="menu">
             <span class="avatar">{{ user.initials }}</span>
             <span class="who">
               <b>{{ user.name }}</b>
@@ -63,34 +42,32 @@
           </div>
         </div>
       </div>
-    </header>
-
+  </header>
+  <main class="main">
+    <div class="titles" hidden>
+      <h1 id="page-title"></h1>
+      <p id="page-sub"></p>
+    </div>
     <div class="content">
-
-      <!-- 1. Выписки -->
       <section class="screen on" id="s-upload">
-        <div class="grid-upload">
-          <label class="drop card" id="drop">
-            <span class="upload-mark"><img src="/static/recoin-logo.png?v={{ v }}" alt="" class="coin"></span>
-            <h2 id="drop-title" aria-live="polite">Перетащите выписку в PDF</h2>
-            <p id="drop-sub">или нажмите, чтобы выбрать файл</p>
-            <input type="file" id="file" accept="application/pdf,.pdf" multiple>
+        <div class="drop" id="drop">
+          <canvas class="flow-art" aria-hidden="true"></canvas>
+          <div class="eyebrow">Финансовый анализ</div>
+          <h1 id="drop-title" aria-live="polite">Разбор выписки</h1>
+          <p id="drop-sub">Покажем траты по категориям, регулярные списания и крупные покупки.</p>
+          <label class="pick-statement">
+            <input type="file" id="file" accept="application/pdf,.pdf" multiple aria-label="Выбрать PDF">
+            <span class="pick-action">
+              <svg viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+              Выбрать PDF
+            </span>
+            <span class="drag-hint">или перетащите файл сюда</span>
           </label>
-
-          <div class="card side-note">
-            <h3>Как получить выписку</h3>
-            <ol>
-              <li>В приложении банка откройте счёт или карту.</li>
-              <li>Выберите «Выписка» или «Справка о движении средств».</li>
-              <li>Период – год, формат – PDF.</li>
-            </ol>
-            <p class="muted">За год видно подписки, сезонные траты и возвращённые долги.
-               По месяцу многое просто не успевает проявиться.</p>
-          </div>
+          <span class="spinner" hidden></span>
+          <small class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>PDF не сохраняется в истории</small>
         </div>
-
         <div class="files" id="files"></div>
-        <div id="upload-error"></div>
+        <div id="upload-error" role="alert"></div>
         <div class="files" id="upload-conflicts"></div>
 
         <div class="actions" id="upload-actions" hidden>
@@ -98,53 +75,34 @@
           <button class="btn ghost" id="add-more">Добавить ещё выписку</button>
         </div>
 
-      <!-- Промежуток перед подвалом: он же прижимает подвал к низу экрана,
-           когда содержимого мало. -->
-      <div class="footer-gap" aria-hidden="true"></div>
 
-      <footer class="site-footer">
-  <!-- Знак на фоне: крупнее подвала, поэтому виден только частью. -->
-  <div class="footer-word" id="footer-word" aria-hidden="true"
-       style="--footer-word-img: url('/static/recoin-logo.png?v={{ v }}')">
-    <span class="word-base"></span>
-    <span class="word-glow"></span>
-  </div>
-
-  <div class="footer-inner">
-    <div class="footer-grid">
-      <div class="footer-brand">
-        <span class="footer-mark">Re<b>Coin</b></span>
-        <p>Разбирает банковскую выписку и показывает, сколько денег вы потратили
-           на самом деле.</p>
-      </div>
-
-      <div>
-        <h4>Как читаются цифры</h4>
-        <p class="footer-note">Итог – это покупки за период. Переводы между
-           своими счетами в него не входят.</p>
-      </div>
-
-      <div>
-        <h4>Что тратой не считается</h4>
-        <p class="footer-note">Пополнение вклада, возвращённый долг и платёж
-           по кредитной карте. Эти деньги остаются вашими или гасят долг.</p>
-      </div>
-
-      <div>
-        <h4>Данные</h4>
-        <p class="footer-note">В истории аккаунта сохраняются сводки и оценки. Файлы выписок и полный список операций не сохраняются.</p>
-      </div>
-    </div>
-
-    <hr class="footer-line">
-
-    <div class="footer-bottom">
-      <span class="footer-copy">&copy; <span id="footer-year">2026</span> ReCoin</span>
-      <span>Все права защищены.</span>
-    </div>
-  </div>
-
-</footer>
+        <section class="upload-guide">
+          <h2>О разборе</h2>
+          <div>
+            <details>
+              <summary>
+                <svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></svg>
+                Как получить выписку?
+              </summary>
+              <p>В приложении банка откройте счёт или карту. Выберите «Выписка» или «Справка о движении средств» и сохраните документ в PDF.</p>
+              <p>За год лучше видны подписки, сезонные траты и возвраты. Можно выбрать сразу несколько файлов по разным счетам.</p>
+            </details>
+            <details>
+              <summary>
+                <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9v9zM16 2.8V8h5.2A8 8 0 0 0 16 2.8Z"/></svg>
+                Что входит в расходы?
+              </summary>
+              <p>В итог входят покупки и платежи за выбранный период. Переводы между своими счетами, пополнение вклада и погашение кредитной карты исключаются из расходов.</p>
+            </details>
+            <details>
+              <summary>
+                <svg viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM8.5 11.5l2.5 2.6 4.8-5.1"/></svg>
+                Где хранятся мои данные?
+              </summary>
+              <p>PDF обрабатывается в памяти сервера. В истории аккаунта сохраняются сводки и оценки. Файлы выписок и полный список операций в историю не попадают.</p>
+            </details>
+          </div>
+        </section>
       </section>
 
       <!-- 2. Счета -->
@@ -242,7 +200,7 @@
             </div>
 
             <button class="profile-rating" id="profile-rating" type="button"
-                    aria-expanded="false" aria-controls="history-panel">
+                    aria-controls="history-panel">
               <span class="profile-rating-label">Рейтинг</span>
               <span class="profile-rating-value">
                 <strong class="num" id="profile-rating-score">Пока нет оценок</strong>
@@ -265,7 +223,7 @@
             </div>
             <div class="profile-row">
               <span>Дата регистрации</span>
-              <b id="profile-registered">—</b>
+              <b id="profile-registered">–</b>
             </div>
           </div>
 
@@ -274,21 +232,20 @@
           </div>
         </div>
 
-        <!-- Прошлые разборы аккаунта. -->
-        <div class="card history-card" id="history-panel" hidden>
-          <h3 id="history-heading" tabindex="-1">История разборов</h3>
-          <p class="sub">Нажмите на карточку – откроются траты и разбор за тот период.</p>
-
+        <section class="history-card" id="history-panel" aria-labelledby="history-heading">
+          <h2 id="history-heading" tabindex="-1">История разборов</h2>
           <div class="hist-deck" id="history-deck"></div>
           <p class="err" id="history-error" role="status" hidden>Не удалось синхронизировать историю. Она обновится при следующем открытии раздела.</p>
 
-          <p class="muted" id="history-empty" hidden>
-            Пока пусто. Карточка появится, когда вы посмотрите траты по загруженной выписке.</p>
+          <div class="card empty" id="history-empty" hidden>
+            <p>Здесь появятся результаты после первого разбора выписки.</p>
+            <button class="btn" data-goto-upload>Загрузить выписку</button>
+          </div>
 
           <div class="actions">
             <button class="btn ghost" id="history-clear" hidden>Очистить историю</button>
           </div>
-        </div>
+        </section>
       </section>
 
       <!-- 7. Отзыв -->
@@ -323,7 +280,14 @@
       </section>
 
     </div>
-  </div>
+  </main>
+  <footer class="app-foot">
+    <span>© 2026 ReCoin</span>
+    <button id="feedback-btn">
+      <svg viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z"/></svg>
+      Оставить отзыв
+    </button>
+  </footer>
 </div>
 
 <!-- Смена пароля -->
@@ -397,10 +361,8 @@
 </div>
 
 <script src="/static/theme.js?v={{ v }}"></script>
-<script src="/static/footer.js?v={{ v }}"></script>
 <script src="/static/i18n.js?v={{ v }}"></script>
-{% if not neu_preview %}<script type="module" src="/static/quantum-swarm.js?v={{ v }}"></script>{% endif %}
+<script src="/static/flow.js?v={{ v }}"></script>
 <script src="/static/app.js?v={{ v }}"></script>
-{% if neu_preview %}<script src="/static/neu-buttons.js?v={{ v }}"></script>{% endif %}
 </body>
 </html>

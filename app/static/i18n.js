@@ -8,6 +8,26 @@
 const LANG_KEY = "recoin-lang";
 
 const DICT = {
+  "Финансовый анализ": "Financial analysis",
+  "PDF не сохраняется в истории": "PDF files stay out of your history",
+  "Анализ": "Analysis",
+  "Покажем траты по категориям, регулярные списания и крупные покупки.": "See spending by category, recurring charges and large purchases.",
+  "Выбрать PDF": "Choose PDF",
+  "или перетащите файл сюда": "or drop a file here",
+  "О разборе": "About the analysis",
+  "Как получить выписку?": "How do I get a statement?",
+  "В приложении банка откройте счёт или карту. Выберите «Выписка» или «Справка о движении средств» и сохраните документ в PDF.":
+    "Open your account or card in your banking app. Select a statement or transaction history and save it as a PDF.",
+  "За год лучше видны подписки, сезонные траты и возвраты. Можно выбрать сразу несколько файлов по разным счетам.":
+    "A full year gives a clearer picture of subscriptions, seasonal spending and refunds. You can select files from several accounts at once.",
+  "Что входит в расходы?": "What counts as spending?",
+  "В итог входят покупки и платежи за выбранный период. Переводы между своими счетами, пополнение вклада и погашение кредитной карты исключаются из расходов.":
+    "The total includes purchases and payments for the selected period. It excludes transfers between your own accounts, savings deposits and credit card repayments.",
+  "Где хранятся мои данные?": "Where is my data stored?",
+  "PDF обрабатывается в памяти сервера. В истории аккаунта сохраняются сводки и оценки. Файлы выписок и полный список операций в историю не попадают.":
+    "The server processes your PDF in memory. Your history stores summaries and scores. It omits the PDF and the full list of transactions.",
+  "Можно добавить ещё одну выписку или продолжить разбор.": "Add another statement or continue the analysis.",
+  "Здесь появятся результаты после первого разбора выписки.": "Your results will appear here after your first analysis.",
   "Не удалось открыть разбор. Попробуйте ещё раз.": "Could not open the review. Please try again.",
   "Сессия разбора завершилась. Загрузите выписку ещё раз.": "The analysis session ended. Please upload the statement again.",
   "Разбор ещё обрабатывается. Повторите попытку.": "The statement is still being processed. Please try again.",
