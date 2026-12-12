@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru"{% if neu_preview %} class="neu-preview"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,28 +7,35 @@
 <link rel="stylesheet" href="/static/landing.css?v={{ v }}">
 <link rel="stylesheet" href="/static/footer.css?v={{ v }}">
 <link rel="stylesheet" href="/static/theme-toggle.css?v={{ v }}">
-<link rel="icon" href="/static/logo-mark.png" type="image/png">
+{% if neu_preview %}<link rel="stylesheet" href="/static/neu-preview.css?v={{ v }}">{% endif %}
+<link rel="icon" href="/static/recoin-logo.png?v={{ v }}" type="image/png">
 <script src="/static/theme-init.js?v={{ v }}"></script>
 </head>
 <body>
 
 <header class="nav">
   <a class="mark" href="/">
-    <img src="/static/logo-mark.png" alt="">
+    <img src="/static/recoin-logo.png?v={{ v }}" alt="">
     <span>Re<b>Coin</b></span>
   </a>
 
   <div class="nav-actions">
+    {% if neu_preview %}<a class="neu-how-link" href="#how">Как это работает</a>{% endif %}
     <button class="lang-toggle">EN</button>
     <button class="theme-toggle" aria-label="Включить тёмную тему"></button>
+    {% if not neu_preview %}
     <button class="pill ghost" data-open-auth="login">Войти</button>
     <button class="pill" data-open-auth="register">Регистрация</button>
+    {% endif %}
   </div>
 </header>
 
-<div class="swarm" id="swarm-root" aria-hidden="true"></div>
+{% if not neu_preview %}<div class="swarm" id="swarm-root" aria-hidden="true"></div>{% endif %}
 
 <main>
+  {% if neu_preview %}
+  {% include "neu-hero.html" %}
+  {% else %}
   <section class="hero">
     <div class="hero-art" aria-hidden="true">
       <svg viewBox="0 0 1200 620" preserveAspectRatio="none">
@@ -65,6 +72,7 @@
       </div>
     </div>
   </section>
+  {% endif %}
 
   <section class="how reveal" id="how">
     <h2>Что делает ReCoin</h2>
@@ -98,7 +106,7 @@
 <footer class="site-footer">
   <!-- Знак на фоне: крупнее подвала, поэтому виден только частью. -->
   <div class="footer-word" id="footer-word" aria-hidden="true"
-       style="--footer-word-img: url('/static/logo-large.png')">
+       style="--footer-word-img: url('/static/recoin-logo.png?v={{ v }}')">
     <span class="word-base"></span>
     <span class="word-glow"></span>
   </div>
@@ -205,8 +213,9 @@
 
 <script src="/static/theme.js?v={{ v }}"></script>
 <script src="/static/i18n.js?v={{ v }}"></script>
-<script type="module" src="/static/quantum-swarm.js?v={{ v }}"></script>
+{% if not neu_preview %}<script type="module" src="/static/quantum-swarm.js?v={{ v }}"></script>{% endif %}
 <script src="/static/footer.js?v={{ v }}"></script>
 <script src="/static/landing.js?v={{ v }}"></script>
+{% if neu_preview %}<script src="/static/neu-buttons.js?v={{ v }}"></script>{% endif %}
 </body>
 </html>

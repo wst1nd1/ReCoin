@@ -84,6 +84,8 @@ const DICT = {
   /* ---------- витрина ---------- */
   "ReCoin – сколько вы потратили на самом деле": "ReCoin – how much you really spent",
   "Войти": "Sign in",
+  "Как это работает": "How it works",
+  "Узнайте, куда уходят деньги, по банковской выписке.": "See where your money goes from your bank statement.",
   "Регистрация": "Sign up",
   "Приложение": "Open app",
   "Открыть приложение": "Open the app",
@@ -197,14 +199,11 @@ const DICT = {
   "Пока пусто. Карточка появится, когда вы посмотрите траты по загруженной выписке.":
     "Nothing here yet. A card appears once you open the spending for an uploaded statement.",
   "Очистить историю": "Clear history",
-  "История привязана к аккаунту и доступна на других устройствах.":
-    "History is linked to your account and is available on other devices.",
   "Разбор не собран": "The review was not completed",
   "По этой выписке вопросы остались без ответов, поэтому итог не сохранился. Загрузите выписку заново и пройдите разбор до конца.":
     "The questions for this statement were left unanswered, so no result was saved. Upload the statement again and finish the review.",
   "не собран": "not completed",
   "Период не определён": "Period unknown",
-  "Сведения об учётной записи.": "Account details.",
   "Оставить отзыв": "Send feedback",
   "Расскажите, что стоит улучшить, мы читаем всё.":
     "Tell us what to improve – we read everything.",
@@ -238,7 +237,6 @@ const DICT = {
   "Загрузить другую выписку": "Upload another statement",
   "Сменить картинку": "Change picture",
   "Убрать": "Remove",
-  "png, jpg, webp или gif до 2 МБ": "png, jpg, webp or gif up to 2 MB",
   "Дата регистрации": "Registered on",
   "Что улучшить": "What to improve",
   "Пожелание, замечание или описание ошибки. Можно приложить снимок экрана.":

@@ -334,7 +334,10 @@ async def index(request: Request, recoin_auth: str | None = Cookie(default=None)
     if auth.user_for_token(recoin_auth):
         return RedirectResponse("/app", status_code=303)
     return templates.TemplateResponse(
-        request, "landing.html", {"request": request, "v": _asset_version()}
+        request, "landing.html", {
+            "request": request, "v": _asset_version(),
+            "neu_preview": os.getenv("RECOIN_NEU_PREVIEW") == "1",
+        }
     )
 
 
@@ -356,6 +359,7 @@ async def workspace(request: Request, recoin_auth: str | None = Cookie(default=N
         {
             "request": request,
             "v": _asset_version(),
+            "neu_preview": os.getenv("RECOIN_NEU_PREVIEW") == "1",
             "user": {"name": user.name, "email": user.email, "initials": user.initials},
         },
     )
@@ -471,7 +475,7 @@ async def status(recoin_auth: str | None = Cookie(default=None)):
     return {
         "ai": settings.ai_available,
         "model": settings.model if settings.ai_available else None,
-        "endpoint": settings.base_url or "api.anthropic.com",
+        "endpoint": "ai.api.cloud.yandex.net" if settings.use_yandex else (settings.base_url or "api.anthropic.com"),
         "authorized": user is not None,
     }
 

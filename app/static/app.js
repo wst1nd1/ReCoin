@@ -23,8 +23,7 @@ const STEPS = [
     sub: "Несколько вопросов, чтобы разбор был точнее." },
   { id: "s-report", slug: "razbor", icon: "report", group: 1, title: "Разбор",
     sub: "Что получается, что мешает и что с этим делать." },
-  { id: "s-profile", slug: "profil", icon: "profile", group: 2, title: "Профиль",
-    sub: "Сведения об учётной записи." },
+  { id: "s-profile", slug: "profil", icon: "profile", group: 2, title: "Профиль" },
   { id: "s-feedback", slug: "otzyv", icon: "feedback", group: 3, title: "Оставить отзыв",
     sub: "Расскажите, что стоит улучшить, мы читаем всё." },
 ];
@@ -156,7 +155,9 @@ function go(index, push = true) {
   $(STEPS[index].id).classList.add("on");
 
   $("page-title").textContent = STEPS[index].title;
-  $("page-sub").textContent = STEPS[index].sub;
+  const subtitle = $("page-sub");
+  subtitle.textContent = STEPS[index].sub ?? "";
+  subtitle.hidden = !subtitle.textContent;
 
   renderRail();
 
@@ -1438,7 +1439,7 @@ function newHistoryEntry() {
   return {
     id: crypto.randomUUID(),
     created: Math.max(now.getTime(), historyClearedAt + 1),
-    when: now.toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "medium" }),
+    when: now.toLocaleDateString("ru-RU"),
     report: null,
   };
 }
@@ -1499,16 +1500,16 @@ function historyCardPeriod(entry) {
   return entry.period;
 }
 
+function historyDate(entry) {
+  const timestamp = entry.reviewedAt ?? entry.created;
+  return Number.isFinite(timestamp)
+    ? new Date(timestamp).toLocaleDateString("ru-RU")
+    : (entry.when || "").match(/\d{2}\.\d{2}\.\d{4}/)?.[0] || "Дата не указана";
+}
+
 function historyCard(entry, index) {
   const [main, light, band] = HISTORY_SKINS[index % HISTORY_SKINS.length];
   const score = historyScore(entry);
-  const timestamp = entry.reviewedAt ?? entry.created;
-  const date = Number.isFinite(timestamp)
-    ? new Date(timestamp).toLocaleDateString("ru-RU")
-    : entry.when;
-  const time = Number.isFinite(timestamp)
-    ? new Date(timestamp).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-    : "";
   return `
     <button class="hist-card" type="button" data-id="${escapeHTML(entry.id)}" aria-haspopup="dialog"
             style="--c-main:${main};--c-light:${light};--c-band:${band}">
@@ -1520,7 +1521,7 @@ function historyCard(entry, index) {
       <span class="hist-card-foot">
         <span class="hist-date">
           <small>Дата</small>
-          <span class="hist-date-value"><b class="num">${escapeHTML(date)}</b>${time ? ` <span class="hist-time num">${time}</span>` : ""}</span>
+          <b class="num">${escapeHTML(historyDate(entry))}</b>
         </span>
         <span class="hist-score">
           <small>Рейтинг</small>
@@ -1598,10 +1599,7 @@ function openHistory(entry, card) {
   histSource = card || null;
 
   $("hist-title").textContent = entry.period;
-  const when = entry.reviewedAt
-    ? new Date(entry.reviewedAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "medium" })
-    : entry.when;
-  $("hist-when").textContent = `разбор от ${when}`;
+  $("hist-when").textContent = `разбор от ${historyDate(entry)}`;
 
   renderDash(entry.dash, $("hist-dash"));
   if (entry.report) {
@@ -1645,19 +1643,15 @@ function closeHistory() {
   histSource?.focus({ preventScroll: true });
 }
 
-function setHistoryOpen(open) {
-  $("history-panel").hidden = !open;
-  $("history-open").setAttribute("aria-expanded", String(open));
-  $("profile-rating").setAttribute("aria-expanded", String(open));
-  if (open) {
-    renderHistory();
-    void syncHistory();
-  }
-}
-
-$("history-open").onclick = () => setHistoryOpen($("history-panel").hidden);
 $("profile-rating").onclick = () => {
-  setHistoryOpen(true);
+  const panel = $("history-panel");
+  const open = panel.hidden;
+  panel.hidden = !open;
+  $("profile-rating").setAttribute("aria-expanded", String(open));
+  if (!open) return;
+
+  renderHistory();
+  void syncHistory();
   const heading = $("history-heading");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   heading.focus({ preventScroll: true });

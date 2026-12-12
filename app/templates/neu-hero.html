@@ -1,0 +1,21 @@
+<section class="neu-hero" aria-labelledby="neu-title">
+  <div class="neu-stage" aria-hidden="true">
+    <div class="neu-orbit"></div>
+    <div class="neu-sculpture neu-ring"></div>
+    <div class="neu-sculpture neu-pebble"></div>
+    {% for position in ["upper-left", "upper-right", "lower-left", "lower-right"] %}
+      <div class="neu-flight neu-flight-{{ position }}">
+        <div class="neu-sample">
+          <span class="neu-chip"></span>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="neu-hero-panel">
+    <span class="neu-seal" aria-hidden="true"><img src="/static/recoin-logo.png?v={{ v }}" alt=""></span>
+    <h1 id="neu-title">ReCoin</h1>
+    <p>Узнайте, куда уходят деньги, по банковской выписке.</p>
+    <button type="button" class="pill big neu-enter" data-open-auth="login">Войти</button>
+  </div>
+</section>

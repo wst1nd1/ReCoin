@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import json
 import logging
-from decimal import Decimal
-from pathlib import Path
+
+import httpx
 
 from . import mcc as M
-from .config import build_client, data_dir, get_settings
+from .config import Settings, YANDEX_API_URL, YANDEX_FLASH_MODEL, build_client, data_dir, get_settings
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +22,53 @@ log = logging.getLogger(__name__)
 CACHE_PATH = data_dir() / "merchant_cache.json"
 
 MAX_MERCHANTS_PER_CALL = 120
+
+
+def _yandex_completion(
+    settings: Settings, system: str, user: str, tool: dict, max_tokens: int, *, model: str,
+) -> dict | None:
+    try:
+        response = httpx.post(
+            f"{YANDEX_API_URL}/chat/completions",
+            headers={
+                "Authorization": f"Api-Key {settings.yandex_api_key}",
+                "x-folder-id": settings.yandex_folder_id,
+                "x-data-logging-enabled": "false",
+            },
+            json={
+                "model": f"gpt://{settings.yandex_folder_id}/{model}",
+                "messages": [
+                    {"role": "system", "content": system + "\nВерни один JSON-объект по заданной схеме."},
+                    {"role": "user", "content": user},
+                ],
+                "max_tokens": max_tokens,
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": tool["name"],
+                        "schema": tool["input_schema"],
+                        "strict": True,
+                    },
+                },
+            },
+            timeout=httpx.Timeout(75, connect=5),
+        )
+        response.raise_for_status()
+        choice = response.json()["choices"][0]
+        if choice["finish_reason"] != "stop":
+            log.warning("ответ Алисы AI не завершён")
+            return None
+        result = json.loads(choice["message"]["content"])
+    except httpx.HTTPStatusError as exc:
+        log.warning("Алиса AI вернула код %s", exc.response.status_code)
+        return None
+    except (httpx.RequestError, KeyError, IndexError, TypeError, ValueError):
+        log.warning("не удалось получить ответ Алисы AI в ожидаемом формате")
+        return None
+
+    if isinstance(result, dict) and all(key in result for key in tool["input_schema"]["required"]):
+        return result
+    return None
 
 
 def _load_cache() -> dict[str, str]:
@@ -98,7 +145,7 @@ LISSKINS, FUNPAY, case-battle, Tradeit – торговля внутриигро
 - Магазины у дома, супермаркеты, алкомаркеты – «Продукты».
 - Электроника, маркетплейсы, товары для дома, мебель – «Прочее», это разовые покупки.
 
-Верни результат вызовом save_categories для всех точек из списка."""
+Верни категории для всех точек из списка."""
 
 
 def categorize_merchants(merchants: list[str]) -> dict[str, str]:
@@ -113,49 +160,36 @@ def categorize_merchants(merchants: list[str]) -> dict[str, str]:
     if not unknown:
         return resolved
 
-    client = build_client()
-    if client is None:
+    settings = get_settings()
+    if not settings.ai_available:
         return resolved
 
-    settings = get_settings()
-    import anthropic
+    client = None if settings.use_yandex else build_client(settings)
 
     for start in range(0, len(unknown), MAX_MERCHANTS_PER_CALL):
         batch = unknown[start : start + MAX_MERCHANTS_PER_CALL]
         listing = "\n".join(f"- {name}" for name in batch)
-        try:
-            response = client.messages.create(
-                model=settings.model,
-                max_tokens=16000,
-                thinking={"type": "adaptive"},
-                # Узнать сеть по названию – простая задача, глубокое размышление
-                # здесь только добавляет минуты ожидания.
-                output_config={"effort": "low"},
-                system=_CATEGORIZE_PROMPT,
-                tools=[_CATEGORIZE_TOOL],
-                messages=[{
-                    "role": "user",
-                    "content": f"Определи категории для точек:\n{listing}",
-                }],
+        user = f"Определи категории для точек:\n{listing}"
+        if settings.use_yandex:
+            payload = _yandex_completion(
+                settings, _CATEGORIZE_PROMPT, user, _CATEGORIZE_TOOL, 8192,
+                model=YANDEX_FLASH_MODEL,
             )
-        except anthropic.AuthenticationError:
-            log.warning("ключ не принят сервисом – категоризация пропущена")
-            break
-        except anthropic.RateLimitError:
-            log.warning("превышен лимит запросов")
-            break
-        except anthropic.APIStatusError as exc:
-            log.warning("сервис ответил ошибкой %s", exc.status_code)
-            break
-        except anthropic.APIConnectionError:
-            log.warning("нет связи с сервисом модели")
-            break
+            if payload is None:
+                break
+            payloads = [payload]
+        else:
+            payloads = _categorize_with_claude(client, settings.model, user)
+            if payloads is None:
+                break
 
-        for block in response.content:
-            if block.type != "tool_use":
+        for payload in payloads:
+            items = payload.get("items")
+            if not isinstance(items, list):
                 continue
-            payload = block.input if isinstance(block.input, dict) else json.loads(block.input)
-            for item in payload.get("items", []):
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
                 name = item.get("merchant")
                 category = item.get("category")
                 if name in batch and category in M.ALL_EXPENSE_CATEGORIES:
@@ -164,6 +198,28 @@ def categorize_merchants(merchants: list[str]) -> dict[str, str]:
 
     _save_cache(cache)
     return resolved
+
+
+def _categorize_with_claude(client, model: str, user: str) -> list[dict] | None:
+    import anthropic
+
+    try:
+        response = client.messages.create(
+            model=model,
+            max_tokens=16000,
+            thinking={"type": "adaptive"},
+            output_config={"effort": "low"},
+            system=_CATEGORIZE_PROMPT + "\nВерни результат вызовом save_categories.",
+            tools=[_CATEGORIZE_TOOL],
+            messages=[{"role": "user", "content": user}],
+        )
+    except (anthropic.APIStatusError, anthropic.APIConnectionError) as exc:
+        log.warning("категоризация через Claude не выполнена: %s", type(exc).__name__)
+        return None
+    return [
+        block.input if isinstance(block.input, dict) else json.loads(block.input)
+        for block in response.content if block.type == "tool_use"
+    ]
 
 
 _QUESTIONS_TOOL = {
@@ -211,9 +267,7 @@ _QUESTIONS_PROMPT = """Ты финансовый аналитик. По свод
 - Спрашивай о том, чего нет в выписке: цели, намерения, обязательность трат, \
 планы. Не спрашивай то, что и так видно из данных.
 - Формулируй нейтрально, без осуждения и морализаторства.
-- Обращайся на «вы», пиши по-русски, живым языком.
-
-Верни результат вызовом save_questions."""
+- Обращайся на «вы», пиши по-русски, живым языком."""
 
 # Язык ответа задаётся отдельной строкой: остальные требования от языка не зависят.
 _ENGLISH_NOTE = """
@@ -224,11 +278,20 @@ in English, regardless of the language of the data."""
 
 def generate_questions(summary: dict, lang: str = "ru") -> list[dict]:
     """Вопросы под конкретные цифры пользователя. Пустой список – если ИИ недоступен."""
-    client = build_client()
+    settings = get_settings()
+    system = _QUESTIONS_PROMPT + (_ENGLISH_NOTE if lang == "en" else "")
+    user = "Сводка трат:\n" + json.dumps(summary, ensure_ascii=False, indent=1)
+    if settings.use_yandex:
+        result = _yandex_completion(
+            settings, system, user, _QUESTIONS_TOOL, 4096, model=YANDEX_FLASH_MODEL,
+        )
+        questions = result.get("questions") if result else None
+        return questions if isinstance(questions, list) and all(isinstance(q, dict) for q in questions) else []
+
+    client = build_client(settings)
     if client is None:
         return []
 
-    settings = get_settings()
     import anthropic
 
     try:
@@ -237,12 +300,9 @@ def generate_questions(summary: dict, lang: str = "ru") -> list[dict]:
             max_tokens=16000,
             thinking={"type": "adaptive"},
             output_config={"effort": "medium"},
-            system=_QUESTIONS_PROMPT + (_ENGLISH_NOTE if lang == "en" else ""),
+            system=system + "\nВерни результат вызовом save_questions.",
             tools=[_QUESTIONS_TOOL],
-            messages=[{
-                "role": "user",
-                "content": "Сводка трат:\n" + json.dumps(summary, ensure_ascii=False, indent=1),
-            }],
+            messages=[{"role": "user", "content": user}],
         )
     except (anthropic.APIStatusError, anthropic.APIConnectionError) as exc:
         log.warning("вопросы не получены: %s", exc)
@@ -310,24 +370,27 @@ _REPORT_PROMPT = """Ты финансовый консультант. По св�
 - Учитывай, что переводы между своими счетами и возвращённые долги не являются тратами.
 - Если долг по кредитной карте растёт – это главная проблема, скажи прямо.
 - Пиши на «вы», по-русски, без морализаторства и без похвалы ради похвалы.
-- Не давай инвестиционных рекомендаций и не советуй конкретные финансовые продукты.
-
-Верни результат вызовом save_report."""
+- Не давай инвестиционных рекомендаций и не советуй конкретные финансовые продукты."""
 
 
 def build_report(summary: dict, answers: dict[str, str], lang: str = "ru") -> dict | None:
     """Итоговый разбор. None, если модель недоступна."""
-    client = build_client()
+    settings = get_settings()
+    system = _REPORT_PROMPT + (_ENGLISH_NOTE if lang == "en" else "")
+    user = json.dumps({
+        "сводка": summary,
+        "ответы_пользователя": answers,
+    }, ensure_ascii=False, indent=1)
+    if settings.use_yandex:
+        return _yandex_completion(
+            settings, system, user, _REPORT_TOOL, 8192, model=settings.model,
+        )
+
+    client = build_client(settings)
     if client is None:
         return None
 
-    settings = get_settings()
     import anthropic
-
-    payload = {
-        "сводка": summary,
-        "ответы_пользователя": answers,
-    }
 
     try:
         with client.messages.stream(
@@ -337,12 +400,9 @@ def build_report(summary: dict, answers: dict[str, str], lang: str = "ru") -> di
             # На «максимуме» разбор занимал до пяти минут при том же качестве
             # выводов – столько ждать никто не станет.
             output_config={"effort": "medium"},
-            system=_REPORT_PROMPT + (_ENGLISH_NOTE if lang == "en" else ""),
+            system=system + "\nВерни результат вызовом save_report.",
             tools=[_REPORT_TOOL],
-            messages=[{
-                "role": "user",
-                "content": json.dumps(payload, ensure_ascii=False, indent=1),
-            }],
+            messages=[{"role": "user", "content": user}],
         ) as stream:
             response = stream.get_final_message()
     except (anthropic.APIStatusError, anthropic.APIConnectionError) as exc:

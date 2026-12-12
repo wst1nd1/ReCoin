@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru"{% if neu_preview %} class="neu-preview neu-workspace"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,7 +7,8 @@
 <link rel="stylesheet" href="/static/app.css?v={{ v }}">
 <link rel="stylesheet" href="/static/footer.css?v={{ v }}">
 <link rel="stylesheet" href="/static/theme-toggle.css?v={{ v }}">
-<link rel="icon" href="/static/logo-mark.png" type="image/png">
+{% if neu_preview %}<link rel="stylesheet" href="/static/neu-preview.css?v={{ v }}">{% endif %}
+<link rel="icon" href="/static/recoin-logo.png?v={{ v }}" type="image/png">
 <script src="/static/theme-init.js?v={{ v }}"></script>
 </head>
 <body>
@@ -19,7 +20,7 @@
   <!-- Боковая панель -->
   <aside class="rail">
     <a class="rail-logo" href="/app" title="ReCoin">
-      <img src="/static/logo-mark.png" alt="ReCoin">
+      <img src="/static/recoin-logo.png?v={{ v }}" alt="ReCoin">
     </a>
 
     <!-- Две кнопки на пять разделов. Значок показывает, где пользователь
@@ -70,7 +71,7 @@
       <section class="screen on" id="s-upload">
         <div class="grid-upload">
           <label class="drop card" id="drop">
-            <span class="upload-mark"><img src="/static/logo-coin.png" alt="" class="coin"></span>
+            <span class="upload-mark"><img src="/static/recoin-logo.png?v={{ v }}" alt="" class="coin"></span>
             <h2 id="drop-title" aria-live="polite">Перетащите выписку в PDF</h2>
             <p id="drop-sub">или нажмите, чтобы выбрать файл</p>
             <input type="file" id="file" accept="application/pdf,.pdf" multiple>
@@ -104,7 +105,7 @@
       <footer class="site-footer">
   <!-- Знак на фоне: крупнее подвала, поэтому виден только частью. -->
   <div class="footer-word" id="footer-word" aria-hidden="true"
-       style="--footer-word-img: url('/static/logo-large.png')">
+       style="--footer-word-img: url('/static/recoin-logo.png?v={{ v }}')">
     <span class="word-base"></span>
     <span class="word-glow"></span>
   </div>
@@ -238,8 +239,17 @@
                 Сменить картинку
               </label>
               <button class="btn ghost" id="avatar-remove" hidden>Убрать</button>
-              <p class="muted">png, jpg, webp или gif до 2 МБ</p>
             </div>
+
+            <button class="profile-rating" id="profile-rating" type="button"
+                    aria-expanded="false" aria-controls="history-panel">
+              <span class="profile-rating-label">Рейтинг</span>
+              <span class="profile-rating-value">
+                <strong class="num" id="profile-rating-score">Пока нет оценок</strong>
+                <small id="profile-rating-scale" hidden>из 100</small>
+              </span>
+              <span class="profile-rating-arrow" aria-hidden="true"></span>
+            </button>
           </div>
 
           <div id="avatar-error"></div>
@@ -259,20 +269,8 @@
             </div>
           </div>
 
-          <button class="profile-rating" id="profile-rating" type="button"
-                  aria-expanded="false" aria-controls="history-panel">
-            <span>Средний рейтинг разборов</span>
-            <span class="profile-rating-value">
-              <strong class="num" id="profile-rating-score">Пока нет оценок</strong>
-              <small id="profile-rating-scale" hidden>из 100</small>
-            </span>
-            <span class="profile-rating-arrow" aria-hidden="true"></span>
-          </button>
-
           <div class="actions">
             <button class="btn ghost" id="profile-password">Изменить пароль</button>
-            <button class="btn ghost" id="history-open"
-                    aria-expanded="false" aria-controls="history-panel">История разборов</button>
           </div>
         </div>
 
@@ -290,8 +288,6 @@
           <div class="actions">
             <button class="btn ghost" id="history-clear" hidden>Очистить историю</button>
           </div>
-
-          <p class="muted">История привязана к аккаунту и доступна на других устройствах.</p>
         </div>
       </section>
 
@@ -403,7 +399,8 @@
 <script src="/static/theme.js?v={{ v }}"></script>
 <script src="/static/footer.js?v={{ v }}"></script>
 <script src="/static/i18n.js?v={{ v }}"></script>
-<script type="module" src="/static/quantum-swarm.js?v={{ v }}"></script>
+{% if not neu_preview %}<script type="module" src="/static/quantum-swarm.js?v={{ v }}"></script>{% endif %}
 <script src="/static/app.js?v={{ v }}"></script>
+{% if neu_preview %}<script src="/static/neu-buttons.js?v={{ v }}"></script>{% endif %}
 </body>
 </html>
